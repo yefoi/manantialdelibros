@@ -1062,10 +1062,31 @@
     });
 
     // Acceso y ajustes
+    const resetVerClave = () => {
+      const inp = $('#accesoClave');
+      const btn = $('#btnVerClave');
+      if (!inp || !btn) return;
+      inp.type = 'password';
+      btn.textContent = 'Mostrar';
+      btn.setAttribute('aria-pressed', 'false');
+      btn.setAttribute('aria-label', 'Mostrar contraseña');
+    };
+    $('#btnVerClave').addEventListener('click', () => {
+      const inp = $('#accesoClave');
+      const btn = $('#btnVerClave');
+      const mostrar = inp.type === 'password';
+      inp.type = mostrar ? 'text' : 'password';
+      btn.textContent = mostrar ? 'Ocultar' : 'Mostrar';
+      btn.setAttribute('aria-pressed', mostrar ? 'true' : 'false');
+      btn.setAttribute('aria-label', mostrar ? 'Ocultar contraseña' : 'Mostrar contraseña');
+      inp.focus();
+    });
+    $('#panelAcceso').addEventListener('close', resetVerClave);
     $('#btnAjustes').addEventListener('click', () => { if (estado.sesion.logueado) abrirAjustes(); });
     $('#btnAcceso').addEventListener('click', () => {
       if (estado.sesion.logueado) { abrirAjustes(); return; }
       $('#accesoError').hidden = true;
+      resetVerClave();
       $('#panelAcceso').showModal();
       $('#accesoClave').value = '';
       setTimeout(() => ($('#accesoUsuario').value ? $('#accesoClave') : $('#accesoUsuario')).focus(), 50);

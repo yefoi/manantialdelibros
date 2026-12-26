@@ -401,6 +401,9 @@ body.socio .solo-socios-detalle { display: block; }
 .ruta-fila { display: flex; gap: 8px; align-items: stretch; }
 .ruta-fila input { flex: 1; min-width: 0; font-size: .84rem; }
 .ruta-fila .boton { padding: 8px 13px; font-size: .86rem; flex: none; }
+.clave-fila { display: flex; gap: 8px; align-items: stretch; }
+.clave-fila input { flex: 1; min-width: 0; }
+.boton-clave { padding: 8px 13px; font-size: .84rem; flex: none; }
 .archivo-form { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .informe-subida {
   margin: 10px 0 0; padding: 10px 12px; background: var(--papel-2); border-radius: 8px;

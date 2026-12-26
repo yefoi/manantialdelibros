@@ -133,7 +133,13 @@
   <form class="panel-cuerpo formulario" id="formAcceso">
     <p class="ayuda">Consulta libre. Entra con la cuenta de la biblioteca para cambiar estados, editar fichas o subir portadas e información.</p>
     <label class="campo ancho"><span>Usuario</span><input type="text" id="accesoUsuario" autocomplete="username" placeholder="Usuario de socio" required></label>
-    <label class="campo ancho"><span>Contraseña</span><input type="password" id="accesoClave" autocomplete="current-password" required></label>
+    <div class="campo ancho">
+      <span>Contraseña</span>
+      <div class="clave-fila">
+        <input type="password" id="accesoClave" autocomplete="current-password" required>
+        <button class="boton boton-contorno boton-clave" type="button" id="btnVerClave" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+      </div>
+    </div>
     <p class="error" id="accesoError" role="alert" hidden></p>
     <div class="formulario-acciones"><button class="boton boton-principal" type="submit">Entrar</button></div>
   </form>
