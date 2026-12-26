@@ -7,15 +7,75 @@ const { createProvider } = require('./proveedores.cjs');
 const { Catalogo } = require('./catalogo.cjs');
 const { error, writeExcel, safeName, readJson, atomic } = require('./modelo.cjs');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8' };
+function parseGoogleId(raw, kind) {
+  const s = String(raw || '').trim();
+  if (!s) throw error(kind === 'sheet' ? 'Indica el enlace o ID de la hoja de Google Sheets.' : 'Indica el enlace o ID de la carpeta de Google Drive.');
+  const re = kind === 'sheet' ? /\/spreadsheets\/d\/([a-zA-Z0-9_-]{10,120})/ : /\/folders\/([a-zA-Z0-9_-]{10,120})|[?&]id=([a-zA-Z0-9_-]{10,120})/;
+  const m = s.match(re);
+  const id = m ? (m[1] || m[2]) : s;
+  if (!/^[a-zA-Z0-9_-]{10,120}$/.test(id)) throw error(kind === 'sheet' ? 'El enlace o ID de Google Sheets no parece válido.' : 'El enlace o ID de la carpeta de Google Drive no parece válido.');
+  return id;
+}
+function parseMsId(raw, label) {
+  const s = String(raw || '').trim();
+  if (!/^[a-zA-Z0-9_!.-]{4,200}$/.test(s)) throw error('El campo «' + label + '» no parece un ID válido.');
+  return s;
+}
+function sourceKey(e) {
+  return [e.CLOUD_PROVIDER || 'independiente', e.MS_DRIVE_ID || '', e.MS_EXCEL_ID || '', e.MS_FOLDER_ID || '', e.GOOGLE_SHEET_ID || '', e.GOOGLE_FOLDER_ID || ''].join(':');
+}
 function createApp(env = process.env, deps = {}) {
   if (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < 12) throw error('Configura ADMIN_PASSWORD con al menos 12 caracteres.');
   if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) throw error('Configura SESSION_SECRET con al menos 32 caracteres aleatorios.');
   const publicUrl = new URL(env.PUBLIC_URL || 'http://localhost:8080');
   if (env.NODE_ENV === 'production' && publicUrl.protocol !== 'https:') throw error('PUBLIC_URL debe empezar por https:// en producción.');
   const dataDir = path.resolve(env.DATA_DIR || '.nube-datos'); fs.mkdirSync(dataDir, { recursive: true });
-  const provider = deps.provider || createProvider(env, dataDir);
-  const source = [env.CLOUD_PROVIDER || 'independiente', env.MS_DRIVE_ID || '', env.MS_EXCEL_ID || '', env.MS_FOLDER_ID || '', env.GOOGLE_SHEET_ID || '', env.GOOGLE_FOLDER_ID || ''].join(':');
-  const catalog = new Catalogo(provider, dataDir, source);
+  const effectiveEnv = { ...env };
+  const providerKey = effectiveEnv.CLOUD_PROVIDER || 'independiente';
+  const origenFile = path.join(dataDir, 'origen.json');
+  const savedOrigen = readJson(origenFile, null);
+  if (savedOrigen && savedOrigen.tipo === providerKey) {
+    if (providerKey === 'google') {
+      if (savedOrigen.sheetId) effectiveEnv.GOOGLE_SHEET_ID = savedOrigen.sheetId;
+      if (savedOrigen.folderId) effectiveEnv.GOOGLE_FOLDER_ID = savedOrigen.folderId;
+      if (savedOrigen.sheetName) effectiveEnv.GOOGLE_SHEET_NAME = savedOrigen.sheetName;
+    } else if (providerKey === 'microsoft') {
+      if (savedOrigen.driveId) effectiveEnv.MS_DRIVE_ID = savedOrigen.driveId;
+      if (savedOrigen.excelId) effectiveEnv.MS_EXCEL_ID = savedOrigen.excelId;
+      if (savedOrigen.folderId) effectiveEnv.MS_FOLDER_ID = savedOrigen.folderId;
+      if (savedOrigen.sheetName) effectiveEnv.MS_SHEET_NAME = savedOrigen.sheetName;
+    }
+  }
+  const makeProvider = deps.createProvider || createProvider;
+  const provider = deps.provider || makeProvider(effectiveEnv, dataDir);
+  const source = sourceKey(effectiveEnv);
+  const sseClients = new Set();
+  const startedAt = new Date().toISOString();
+  function broadcast(version) {
+    const payload = 'data: ' + JSON.stringify({ version }) + '\n\n';
+    for (const res of sseClients) { try { res.write(payload); } catch { sseClients.delete(res); } }
+  }
+  const catalog = new Catalogo(provider, dataDir, source, { onChange: broadcast });
+  function currentOrigen() {
+    if (providerKey === 'google') {
+      const sheetId = effectiveEnv.GOOGLE_SHEET_ID || '';
+      const folderId = effectiveEnv.GOOGLE_FOLDER_ID || '';
+      return {
+        tipo: 'google', proveedor: catalog.provider.name, editable: true,
+        sheetId, folderId, sheetName: effectiveEnv.GOOGLE_SHEET_NAME || 'Catalogo',
+        sheetUrl: sheetId ? 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(sheetId) + '/edit' : '',
+        folderUrl: folderId ? 'https://drive.google.com/drive/folders/' + encodeURIComponent(folderId) : ''
+      };
+    }
+    if (providerKey === 'microsoft') {
+      return {
+        tipo: 'microsoft', proveedor: catalog.provider.name, editable: true,
+        driveId: effectiveEnv.MS_DRIVE_ID || '', excelId: effectiveEnv.MS_EXCEL_ID || '',
+        folderId: effectiveEnv.MS_FOLDER_ID || '', sheetName: effectiveEnv.MS_SHEET_NAME || 'Catalogo'
+      };
+    }
+    return { tipo: 'independiente', proveedor: catalog.provider.name, editable: false };
+  }
   const passwordSalt = crypto.randomBytes(16), passwordHash = crypto.scryptSync(env.ADMIN_PASSWORD, passwordSalt, 64);
   const username = env.ADMIN_USER || 'biblioteca'; const attempts = new Map();
   const sessionFile = path.join(dataDir, 'sesiones.json');
@@ -51,9 +111,23 @@ function createApp(env = process.env, deps = {}) {
       const url = new URL(req.url, publicUrl), route = decodeURIComponent(url.pathname), method = req.method;
       const isLogged = logged(req);
       if (method === 'GET' && route === '/healthz') return send(res, 200, { ok: true });
-      if (method === 'GET' && route === '/readyz') return send(res, !provider.listBooks || catalog.lastSync || catalog.state.libros.length ? 200 : 503, { listo: !!(!provider.listBooks || catalog.lastSync || catalog.state.libros.length) });
-      if (method === 'GET' && route === '/api/estado') return send(res, 200, { logueado: isLogged, usuario: isLogged ? username : '', proveedor: provider.name, independiente: !provider.listBooks, version: catalog.state.generado, actualizando: catalog.busy, desactualizado: !!catalog.lastError, error: isLogged ? catalog.lastError : catalog.lastError ? 'No se ha podido actualizar el catálogo. Se muestra la última copia disponible.' : '', ultimaSincronizacion: catalog.lastSync });
+      if (method === 'GET' && route === '/readyz') return send(res, !catalog.provider.listBooks || catalog.lastSync || catalog.state.libros.length ? 200 : 503, { listo: !!(!catalog.provider.listBooks || catalog.lastSync || catalog.state.libros.length) });
+      if (method === 'GET' && route === '/api/estado') return send(res, 200, { logueado: isLogged, usuario: isLogged ? username : '', proveedor: catalog.provider.name, independiente: !catalog.provider.listBooks, version: catalog.state.generado, actualizando: catalog.busy, desactualizado: !!catalog.lastError, error: isLogged ? catalog.lastError : catalog.lastError ? 'No se ha podido actualizar el catálogo. Se muestra la última copia disponible.' : '', ultimaSincronizacion: catalog.lastSync });
       if (method === 'GET' && route === '/api/libros') return send(res, 200, { libros: catalog.publicBooks(), generado: catalog.state.generado });
+      if (method === 'GET' && route === '/api/eventos') {
+        if (sseClients.size >= 200) throw error('Demasiadas conexiones en vivo abiertas.', 503);
+        if (req.socket) req.socket.setTimeout(0);
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          'X-Accel-Buffering': 'no'
+        });
+        res.write('data: ' + JSON.stringify({ version: catalog.state.generado }) + '\n\n');
+        sseClients.add(res);
+        req.on('close', () => sseClients.delete(res));
+        return;
+      }
       if (method === 'GET' && route.startsWith('/media/')) {
         const parts = route.slice(7).split('/'); const thumb = parts[0] === 'thumb'; const name = parts.slice(1).join('/');
         if (!['img', 'thumb', 'doc'].includes(parts[0])) throw error('Archivo no encontrado.', 404);
@@ -79,6 +153,40 @@ function createApp(env = process.env, deps = {}) {
       if (route.startsWith('/api/')) {
         if (!isLogged) throw error('Entra como socio.', 401);
         if (method === 'POST' && route === '/api/sync') { await catalog.sync(); return send(res, 200, { ok: true }); }
+        if (method === 'GET' && route === '/api/origen') return send(res, 200, currentOrigen());
+        if (method === 'POST' && route === '/api/origen') {
+          if (!['google', 'microsoft'].includes(providerKey)) throw error('El modo independiente no usa enlaces externos.');
+          const input = await json(req);
+          const candidateEnv = { ...effectiveEnv };
+          let saved;
+          if (providerKey === 'google') {
+            const sheetId = parseGoogleId(input.sheetId, 'sheet');
+            const folderId = parseGoogleId(input.folderId, 'folder');
+            const sheetName = String(input.sheetName || 'Catalogo').trim().slice(0, 100) || 'Catalogo';
+            candidateEnv.GOOGLE_SHEET_ID = sheetId;
+            candidateEnv.GOOGLE_FOLDER_ID = folderId;
+            candidateEnv.GOOGLE_SHEET_NAME = sheetName;
+            saved = { tipo: 'google', sheetId, folderId, sheetName };
+          } else {
+            const driveId = parseMsId(input.driveId, 'ID de unidad (Drive)');
+            const excelId = parseMsId(input.excelId, 'ID del Excel');
+            const folderId = parseMsId(input.folderId, 'ID de la carpeta');
+            const sheetName = String(input.sheetName || 'Catalogo').trim().slice(0, 100) || 'Catalogo';
+            candidateEnv.MS_DRIVE_ID = driveId;
+            candidateEnv.MS_EXCEL_ID = excelId;
+            candidateEnv.MS_FOLDER_ID = folderId;
+            candidateEnv.MS_SHEET_NAME = sheetName;
+            saved = { tipo: 'microsoft', driveId, excelId, folderId, sheetName };
+          }
+          const nextProvider = makeProvider(candidateEnv, dataDir);
+          const result = await catalog.switchProvider(nextProvider, sourceKey(candidateEnv));
+          Object.assign(effectiveEnv, candidateEnv);
+          atomic(origenFile, saved);
+          return send(res, 200, { ok: true, ...result, origen: currentOrigen() });
+        }
+        if (method === 'GET' && route === '/api/novedades') return send(res, 200, catalog.novedades());
+        if (method === 'GET' && route === '/api/diagnostico') return send(res, 200, catalog.diagnostico());
+        if (method === 'GET' && route === '/api/salud') return send(res, 200, catalog.salud(startedAt));
         if (method === 'GET' && route === '/api/historial') return send(res, 200, { cambios: catalog.state.historial });
         if (method === 'POST' && route === '/api/historial/deshacer') { const input = await json(req); return send(res, 200, { libro: await catalog.undo(input.id) }); }
         if (method === 'GET' && route === '/api/exportar.xlsx') return send(res, 200, await writeExcel(catalog.state.libros), { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="manantial-nube.xlsx"' });
@@ -93,6 +201,10 @@ function createApp(env = process.env, deps = {}) {
           if (!file?.name || typeof file.arrayBuffer !== 'function') throw error('Selecciona un archivo.');
           return send(res, 200, { libro: await catalog.upload(match[1], form.get('tipo'), Buffer.from(await file.arrayBuffer()), path.extname(file.name).toLowerCase(), req.headers['if-match']) });
         }
+        if (match && method === 'DELETE' && match[2]) {
+          const archivo = url.searchParams.get('archivo') || '';
+          return send(res, 200, { libro: await catalog.removeMedia(match[1], archivo, req.headers['if-match']) });
+        }
         throw error('Ruta no encontrada.', 404);
       }
       if (!['GET', 'HEAD'].includes(method)) throw error('Método no admitido.', 405);
@@ -104,16 +216,24 @@ function createApp(env = process.env, deps = {}) {
     } catch (e) { if (!res.headersSent) send(res, e.status || 500, { error: e.status ? e.message : 'No se ha podido completar la operación. Revisa la configuración y la conexión del proveedor.' }); else res.end(); }
   });
   server.requestTimeout = 60000; server.headersTimeout = 15000;
-  let timer;
+  let timer, pingTimer;
+  if (env.LOW_MEMORY === 'true') { try { const sharp = require('sharp'); sharp.cache(false); sharp.concurrency(1); } catch {} }
+  const port = env.PORT ? Number(env.PORT) : 8080;
   async function start() {
-    const port = env.PORT ? Number(env.PORT) : 8080;
-    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, env.HOST || '0.0.0.0', resolve); });
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, env.HOST || env.IP || '0.0.0.0', resolve); });
     await catalog.sync().catch(() => {});
     const seconds = Math.max(30, Number(env.SYNC_SECONDS) || 60);
     timer = setInterval(() => { if (!catalog.busy) catalog.sync().catch(() => {}); }, seconds * 1000); timer.unref();
+    pingTimer = setInterval(() => { for (const res of sseClients) { try { res.write(': ping\n\n'); } catch { sseClients.delete(res); } } }, 25000); pingTimer.unref();
     return server.address();
   }
-  async function close() { clearInterval(timer); await catalog.queue; await new Promise(resolve => server.close(resolve)); }
+  async function close() {
+    clearInterval(timer); clearInterval(pingTimer);
+    for (const res of sseClients) { try { res.end(); } catch {} }
+    sseClients.clear();
+    await catalog.queue;
+    await new Promise(resolve => server.close(resolve));
+  }
   return { server, catalog, start, close };
 }
 if (require.main === module) {

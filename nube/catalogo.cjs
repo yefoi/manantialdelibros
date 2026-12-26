@@ -4,14 +4,15 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { error, cleanBook, revision, readJson, atomic, assertUnchanged, readExcel, safeName, keyTitle, docxFields } = require('./modelo.cjs');
 class Catalogo {
-  constructor(provider, dataDir, source) {
+  constructor(provider, dataDir, source, options = {}) {
     this.provider = provider; this.dataDir = dataDir; this.file = path.join(dataDir, 'catalogo-nube.json');
+    this.onChange = typeof options.onChange === 'function' ? options.onChange : null;
     this.state = readJson(this.file, { source, libros: [], historial: [], generado: new Date().toISOString() });
     if (this.state.source !== source) throw error('Esta carpeta de datos pertenece a otra alternativa o catálogo. Usa un volumen distinto para cada configuración.', 500);
     this.queue = Promise.resolve(); this.files = []; this.lastError = ''; this.lastSync = ''; this.busy = false;
   }
   serial(work) { const result = this.queue.then(work); this.queue = result.catch(() => {}); return result; }
-  save() { this.state.generado = new Date().toISOString(); atomic(this.file, this.state); }
+  save() { this.state.generado = new Date().toISOString(); atomic(this.file, this.state); if (this.onChange) try { this.onChange(this.state.generado); } catch {} }
   publicBooks() { return this.state.libros.map(b => ({ ...b, _revision: revision(b) })); }
   history(action, before, after) {
     this.state.historial.unshift({ id: crypto.randomUUID(), fecha: new Date().toISOString(), accion: action, titulo: (after || before)?.titulo, libroId: (after || before)?.id, antes: before, despues: after });
@@ -21,9 +22,17 @@ class Catalogo {
     this.busy = true;
     try {
       // Validate all external data before replacing the last working snapshot.
+      const prevBooks = this.state.libros;
       const books = this.provider.listBooks ? await this.provider.listBooks() : this.state.libros;
       const files = await this.provider.listMedia();
       const changed = JSON.stringify(this.state.libros) !== JSON.stringify(books) || JSON.stringify(this.files) !== JSON.stringify(files);
+      if (this.provider.listBooks && prevBooks.length && JSON.stringify(prevBooks) !== JSON.stringify(books)) {
+        const prevIds = new Set(prevBooks.map(b => b.id));
+        const nextIds = new Set(books.map(b => b.id));
+        const altas = books.filter(b => !prevIds.has(b.id)).map(b => ({ id: b.id, titulo: b.titulo, autor: b.autor, editorial: b.editorial, signatura: b.signatura, estanteria: b.estanteria, balda: b.balda, estado: b.estado }));
+        const bajas = prevBooks.filter(b => !nextIds.has(b.id)).map(b => ({ titulo: b.titulo, autor: b.autor, editorial: b.editorial, signatura: b.signatura, estanteria: b.estanteria, balda: b.balda, estado: b.estado, veces: 1 }));
+        if (altas.length || bajas.length) this.state.novedades = { primeraVez: false, generado: new Date().toISOString(), altas, bajas };
+      }
       this.files = files.filter(f => safeName(f.name)); this.state.libros = books;
       this.lastSync = new Date().toISOString(); this.lastError = '';
       if (changed || !fs.existsSync(this.file)) this.save();
@@ -32,6 +41,30 @@ class Catalogo {
     finally { this.busy = false; }
   }
   sync() { return this.serial(() => this.refresh()); }
+  switchProvider(nextProvider, nextSource) {
+    return this.serial(async () => {
+      this.busy = true;
+      try {
+        const books = nextProvider.listBooks ? await nextProvider.listBooks() : [];
+        const files = await nextProvider.listMedia();
+        if (this.state.source !== nextSource && fs.existsSync(this.file)) {
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+          fs.copyFileSync(this.file, path.join(this.dataDir, 'catalogo-nube-respaldo-' + stamp + '.json'));
+        }
+        this.provider = nextProvider;
+        this.state.source = nextSource;
+        this.state.libros = books;
+        this.state.novedades = { primeraVez: true, generado: new Date().toISOString(), altas: [], bajas: [] };
+        this.files = files.filter(f => safeName(f.name));
+        this.lastSync = new Date().toISOString();
+        this.lastError = '';
+        this.save();
+        return { libros: books.length, archivos: this.files.length };
+      } finally {
+        this.busy = false;
+      }
+    });
+  }
   get(id) { const b = this.state.libros.find(b => b.id === id); if (!b) throw error('Libro no encontrado.', 404); return b; }
   async patchInside(id, changes, expected, action = 'ficha') {
     const patch = cleanBook(changes, { partial: true });
@@ -113,6 +146,77 @@ class Catalogo {
       assertUnchanged(current, item.despues, changes);
       const book = await this.patchInside(current.id, changes, revision(current), 'deshacer'); item.deshecho = true; this.save(); return book;
     });
+  }
+  removeMedia(id, name, expected) {
+    return this.serial(async () => {
+      if (!safeName(name)) throw error('Nombre de archivo no válido.');
+      const before = this.get(id);
+      if (!expected) throw error('Falta la versión de la ficha. Recarga antes de guardar.', 428);
+      if (revision(before) !== expected) throw error('La ficha ha cambiado. Recarga antes de quitar el archivo.', 409);
+      const patch = {};
+      if ((before.portadas || []).includes(name)) patch.portadas = before.portadas.filter(n => n !== name);
+      if ((before.contraportadas || []).includes(name)) patch.contraportadas = before.contraportadas.filter(n => n !== name);
+      if (before.infoArchivo === name) patch.infoArchivo = '';
+      if (!Object.keys(patch).length) throw error('Ese archivo no está asociado a esta ficha.', 404);
+      // Underlying file is kept so Undo can restore the association cleanly.
+      return this.patchInside(id, patch, expected, 'archivo');
+    });
+  }
+  novedades() {
+    return this.state.novedades || { primeraVez: true, generado: this.state.generado, altas: [], bajas: [] };
+  }
+  diagnostico() {
+    const fileCounts = new Map();
+    for (const f of this.files) fileCounts.set(f.name, (fileCounts.get(f.name) || 0) + 1);
+    const faltantes = [], duplicados = [], usados = new Set();
+    for (const b of this.state.libros) {
+      const refs = [...(b.portadas || []), ...(b.contraportadas || []), ...(b.infoArchivo ? [b.infoArchivo] : [])];
+      for (const name of refs) {
+        usados.add(name);
+        const count = fileCounts.get(name) || 0;
+        if (count === 0) faltantes.push({ id: b.id, texto: b.titulo, detalle: 'Falta en la carpeta: ' + name });
+        else if (count > 1) duplicados.push({ id: b.id, texto: b.titulo, detalle: 'Hay ' + count + ' archivos llamados «' + name + '»' });
+      }
+    }
+    const sinAsignar = this.files.filter(f => !usados.has(f.name)).map(f => ({ texto: f.name, detalle: 'No está asociado a ninguna ficha' }));
+    const avisos = [];
+    if (faltantes.length) avisos.push({ nombre: 'Archivos que faltan en la carpeta', detalle: 'Figuran en la ficha pero no están disponibles en la carpeta configurada.', items: faltantes });
+    if (duplicados.length) avisos.push({ nombre: 'Archivos con nombre duplicado', detalle: 'Hay varios archivos con el mismo nombre en la carpeta. Renómbralos para evitar ambigüedad.', items: duplicados });
+    if (sinAsignar.length) avisos.push({ nombre: 'Archivos sin asignar', detalle: 'Están subidos en la carpeta pero ningún libro los usa todavía.', items: sinAsignar });
+    return { totalArchivos: this.files.length, avisos };
+  }
+  salud(startedAt) {
+    const dirBytes = (dir) => {
+      try {
+        if (!fs.existsSync(dir)) return 0;
+        return fs.readdirSync(dir).reduce((sum, n) => {
+          try { const st = fs.statSync(path.join(dir, n)); return sum + (st.isFile() ? st.size : 0); } catch { return sum; }
+        }, 0);
+      } catch { return 0; }
+    };
+    const diag = this.diagnostico();
+    const totalAvisos = diag.avisos.reduce((n, a) => n + a.items.length, 0);
+    const libs = this.state.libros;
+    return {
+      servidor: { desde: startedAt, node: process.version, proveedor: this.provider.name, independiente: !this.provider.listBooks },
+      catalogo: {
+        total: libs.length,
+        disponibles: libs.filter(b => b.estado === 'Disponible').length,
+        prestados: libs.filter(b => b.estado === 'Prestado').length,
+        donados: libs.filter(b => b.estado === 'Donado').length,
+        conPortada: libs.filter(b => (b.portadas || []).length > 0).length,
+        version: this.state.generado,
+        actualizando: this.busy,
+        ultimaSincronizacion: this.lastSync,
+        error: this.lastError || ''
+      },
+      diagnostico: { totalArchivos: diag.totalArchivos, totalAvisos },
+      tamanos: {
+        datos: dirBytes(this.dataDir),
+        media: dirBytes(path.join(this.dataDir, 'media')),
+        cache: dirBytes(path.join(this.dataDir, 'cache'))
+      }
+    };
   }
   referenced(name) { return this.state.libros.some(b => (b.portadas || []).includes(name) || (b.contraportadas || []).includes(name) || b.infoArchivo === name); }
   async media(name, thumbnail = false) {

@@ -1,69 +1,1351 @@
-'use strict';
-const $ = s => document.querySelector(s);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-let books = [], session = {}, shown = 60, opened = null, mapMode = false, editingNew = false;
-function toast(message, bad = false) { const p = document.createElement('p'); p.textContent = message; if (bad) p.className = 'error'; $('#avisos').append(p); setTimeout(() => p.remove(), 7000); }
-async function api(url, options = {}) {
-  const res = await fetch(url, { ...options, headers: { ...(options.body && !(options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}), ...options.headers } });
-  const data = await res.json(); if (!res.ok) throw new Error(data.error || 'No se ha podido completar la operación.'); return data;
-}
-async function task(button, work) { if (button) button.disabled = true; try { await work(); } catch (e) { toast(e.message, true); } finally { if (button) button.disabled = false; } }
-const media = (type, name) => '/media/' + type + '/' + encodeURIComponent(name) + '?v=' + encodeURIComponent(session.version || '');
-async function reload() {
-  session = await api('/api/estado'); books = (await api('/api/libros')).libros;
-  $('#acceso').textContent = session.logueado ? 'Gestión' : 'Entrar'; $('#nuevo').hidden = !session.logueado;
-  $('#proveedor').textContent = session.proveedor; $('#conexion').hidden = !session.error; $('#conexion').textContent = session.error || '';
-  $('#resumen').textContent = books.length + ' libros · ' + books.filter(b => b.estado === 'Disponible').length + ' disponibles';
-  const category = $('#categoria').value; $('#categoria').innerHTML = '<option value="">Todas</option>' + [...new Set(books.map(b => b.signatura).filter(Boolean))].sort().map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join(''); $('#categoria').value = category;
-  render();
-}
-function filtered() { const q = norm($('#texto').value); return books.filter(b => (!q || norm([b.titulo, b.autor, b.editorial].join(' ')).includes(q)) && (!$('#estado').value || b.estado === $('#estado').value) && (!$('#categoria').value || b.signatura === $('#categoria').value)).sort((a, b) => a.titulo.localeCompare(b.titulo, 'es')); }
-function card(b) {
-  const image = b.portadas?.[0];
-  return `<button class="tarjeta" data-libro="${esc(b.id)}" aria-label="Ver ${esc(b.titulo)}"><span class="portada ${image ? '' : 'sin'}"><img src="${image ? media('thumb', image) : '/assets/img/logo-libros.png'}" alt="${image ? 'Portada de ' + esc(b.titulo) : ''}" loading="lazy"></span><span class="texto"><b>${esc(b.titulo)}</b><span class="autor">${esc(b.autor || 'Autor sin indicar')}</span><span class="etiqueta ${esc(b.estado)}">${esc(b.estado || 'Sin estado')}</span></span></button>`;
-}
-function render() {
-  const list = filtered(); $('#catalogo').hidden = mapMode; $('#mapa').hidden = !mapMode; $('#vacio').hidden = mapMode || list.length > 0; $('#mas').hidden = mapMode || shown >= list.length;
-  $('#verMapa').textContent = mapMode ? 'Catálogo' : 'Estanterías';
-  if (!mapMode) { $('#catalogo').innerHTML = list.slice(0, shown).map(card).join(''); return; }
-  const shelves = new Map(); for (const b of list.filter(b => b.estado !== 'Donado')) { const key = b.estanteria !== '' ? b.estanteria : 'Sin ubicación'; if (!shelves.has(key)) shelves.set(key, []); shelves.get(key).push(b); }
-  $('#estantes').innerHTML = [...shelves].sort(([a], [b]) => a.localeCompare(b, 'es', { numeric: true })).map(([shelf, bs]) => `<details class="estante" open><summary>${shelf === 'Sin ubicación' ? shelf : 'Estantería ' + esc(shelf)} · ${bs.length} libros</summary><div class="balda">${bs.sort((a,b) => a.balda.localeCompare(b.balda, 'es', {numeric:true})).map(b => `<button data-libro="${esc(b.id)}">${b.balda ? 'Balda ' + esc(b.balda) + ' · ' : ''}${esc(b.titulo)} <span class="etiqueta ${esc(b.estado)}">${esc(b.estado)}</span></button>`).join('')}</div></details>`).join('') || '<p class="nota">No hay libros en estas estanterías.</p>';
-}
-function editor(book) {
-  const fields = [['titulo','Título'],['autor','Autor'],['editorial','Editorial'],['signatura','Categoría'],['estanteria','Estantería'],['balda','Balda'],['paginas','Páginas'],['fechaEntrada','Fecha de entrada'],['fechaSalida','Fecha de salida'],['genero','Género'],['fechaPublicacion','Fecha de publicación'],['observaciones','Observaciones']];
-  return `<form id="formFicha" class="editor"><h3>${editingNew ? 'Añadir libro' : 'Editar ficha'}</h3><div class="formrejilla">${fields.map(([key,label]) => `<label>${label}<input name="${key}" value="${esc(book[key])}" ${key === 'titulo' ? 'required' : ''}></label>`).join('')}<label>Estado<select name="estado">${['','Disponible','Prestado','Donado'].map(s => `<option ${book.estado === s ? 'selected' : ''} value="${s}">${s || 'Sin estado'}</option>`).join('')}</select></label><label class="ancho">Sinopsis<textarea name="sinopsis" rows="5">${esc(book.sinopsis)}</textarea></label></div><button class="principal">Guardar ficha</button></form>`;
-}
-function detail(id) {
-  const book = books.find(b => b.id === id); if (!book) return;
-  opened = structuredClone(book); editingNew = false;
-  const images = [...(book.portadas || []), ...(book.contraportadas || [])];
-  $('#ficha').innerHTML = `<div class="detalle"><div class="galeria">${images.length ? images.map(n => `<img src="${media('img', n)}" alt="Imagen de ${esc(book.titulo)}">`).join('') : '<img src="/assets/img/logo-libros.png" alt="Sin portada">'}</div><div><span class="etiqueta ${esc(book.estado)}">${esc(book.estado || 'Sin estado')}</span><h2>${esc(book.titulo)}</h2><p>${esc(book.autor)}</p><dl class="meta">${[['Editorial',book.editorial],['Categoría',book.signatura],['Estantería',book.estanteria],['Balda',book.balda],['Páginas',book.paginas]].filter(([,v]) => v !== '').map(([k,v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl><p class="sinopsis">${esc(book.sinopsis || 'Sin sinopsis todavía.')}</p>${book.observaciones ? `<h3>Observaciones</h3><p class="sinopsis">${esc(book.observaciones)}</p>` : ''}${book.infoArchivo ? `<a class="boton" href="${media('doc', book.infoArchivo)}">Descargar documento</a>` : ''}</div></div>${session.logueado ? editor(book) + `<section class="editor archivo"><h3>Portadas y documento</h3>${[['portada','Cambiar portada'],['contraportada','Cambiar contraportada'],['info','Cambiar documento']].map(([type,label]) => `<form class="formMedia"><input type="hidden" name="tipo" value="${type}"><label>${label}<input name="archivo" type="file" accept="${type === 'info' ? '.docx,.txt,.md,.pdf' : '.jpg,.jpeg,.png,.webp'}" required></label><button>Subir ${type === 'info' ? 'documento' : type}</button></form>`).join('')}</section>` : ''}`;
-  if (!$('#detalle').open) $('#detalle').showModal();
-}
-function admin() { $('#importacion').hidden = !session.independiente; $('#estadoNube').textContent = session.proveedor + ' · ' + (session.ultimaSincronizacion ? 'Última comprobación: ' + new Date(session.ultimaSincronizacion).toLocaleString('es-ES') : 'Sin conexión al origen todavía.') + (session.error ? ' · ' + session.error : ''); $('#admin').showModal(); }
-document.addEventListener('click', e => {
-  const close = e.target.closest('[data-cerrar]'); if (close) $('#' + close.dataset.cerrar).close();
-  const book = e.target.closest('[data-libro]'); if (book) detail(book.dataset.libro);
-  const undo = e.target.closest('[data-deshacer]'); if (undo) task(undo, async () => { await api('/api/historial/deshacer', { method:'POST', body:JSON.stringify({ id:undo.dataset.deshacer }) }); await reload(); await history(); toast('Cambio deshecho.'); });
-});
-document.addEventListener('submit', e => {
-  if (e.target.id === 'formFicha') { e.preventDefault(); const form = e.target; const changes = Object.fromEntries(new FormData(form)); const snapshot = opened; const adding = editingNew; task(form.querySelector('button'), async () => { const data = await api(adding ? '/api/libros' : '/api/libros/' + snapshot.id, { method:adding ? 'POST':'PATCH', headers:adding ? {} : { 'If-Match':snapshot._revision }, body:JSON.stringify(changes) }); await reload(); detail(data.libro.id); toast('Ficha guardada.'); }); }
-  if (e.target.matches('.formMedia')) { e.preventDefault(); const form = e.target, snapshot = opened; task(form.querySelector('button'), async () => { await api('/api/libros/' + snapshot.id + '/media', { method:'POST', headers:{ 'If-Match':snapshot._revision }, body:new FormData(form) }); await reload(); detail(snapshot.id); toast('Archivo guardado.'); }); }
-});
-$('#formLogin').addEventListener('submit', e => { e.preventDefault(); const form=e.target; $('#errorLogin').textContent=''; task(form.querySelector('button'), async () => { try { await api('/api/login', {method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(form)))}); form.reset(); $('#login').close(); await reload(); if ($('#detalle').open && opened) detail(opened.id); toast('Sesión iniciada.'); } catch(e) { $('#errorLogin').textContent=e.message; } }); });
-$('#acceso').addEventListener('click', () => session.logueado ? admin() : $('#login').showModal());
-$('#verMapa').addEventListener('click', () => { mapMode=!mapMode; render(); });
-$('#busqueda').addEventListener('submit', e => e.preventDefault());
-for(const selector of ['#texto','#estado','#categoria']) $(selector).addEventListener('input', () => { shown=60; render(); });
-$('#mas').addEventListener('click', () => { shown+=60; render(); });
-$('#nuevo').addEventListener('click', () => { editingNew=true; opened=null; $('#ficha').innerHTML='<h2>Un nuevo libro para compartir</h2>'+editor({estado:'Disponible',fechaEntrada:new Date().toISOString().slice(0,10)}); $('#detalle').showModal(); });
-$('#sincronizar').addEventListener('click', e => task(e.target, async () => { await api('/api/sync',{method:'POST'}); await reload(); $('#admin').close(); admin(); toast('Catálogo actualizado.'); }));
-$('#salir').addEventListener('click', e => task(e.target, async () => { await api('/api/logout',{method:'POST'}); $('#admin').close(); if ($('#detalle').open) $('#detalle').close(); await reload(); }));
-$('#formImportar').addEventListener('submit', e => { e.preventDefault(); const form=e.target; task(form.querySelector('button'), async () => { const data=await api('/api/importar',{method:'POST',body:new FormData(form)}); form.reset(); await reload(); toast(data.total+' libros importados.'); }); });
-$('#formArchivos').addEventListener('submit', e => { e.preventDefault(); const form=e.target; task(form.querySelector('button'), async () => { const data=await api('/api/archivos',{method:'POST',body:new FormData(form)}); $('#informe').textContent=data.subidos+' archivos subidos; '+data.asociados+' asociados.\n'+data.avisos.join('\n'); form.reset(); await reload(); }); });
-async function history() { const data=await api('/api/historial'); $('#historial').innerHTML=data.cambios.map(h => `<div class="historia"><b>${esc(h.titulo || h.accion)}</b><br>${esc(new Date(h.fecha).toLocaleString('es-ES'))} · ${esc(h.accion)}${h.antes&&h.despues&&!h.deshecho ? `<button data-deshacer="${esc(h.id)}">Deshacer</button>` : h.deshecho ? ' · Deshecho' : ''}</div>`).join('') || '<p class="nota">Todavía no hay cambios realizados desde la web.</p>'; }
-$('#cargarHistorial').addEventListener('click', e => task(e.target, history));
-document.addEventListener('error', e => { if(e.target.tagName==='IMG'&&!e.target.dataset.fallback) {e.target.dataset.fallback='1';e.target.src='/assets/img/logo-libros.png';} },true);
-reload().catch(e => {$('#resumen').textContent='No se ha podido cargar el catálogo.';toast(e.message,true);});
-setInterval(() => { if (!$('#detalle').open) reload().catch(()=>{}); },30000);
+/* =====================================================================
+   Manantial de Libros · aplicación del catálogo (versión nube completa)
+   ===================================================================== */
+(function () {
+  'use strict';
+
+  const $ = (sel, raiz) => (raiz || document).querySelector(sel);
+  const $$ = (sel, raiz) => Array.from((raiz || document).querySelectorAll(sel));
+  const LOTE = 60;
+
+  const estado = {
+    libros: [],
+    sesion: { logueado: false, usuario: '', proveedor: '', independiente: true, ultimaSincronizacion: '', error: '' },
+    filtros: { texto: '', estado: '', signatura: '', editorial: '', orden: 'titulo', soloPortada: false },
+    visibles: LOTE,
+    detalleId: null,
+    imagenActiva: 0,
+    version: '',
+    actualizando: false,
+    novedades: { altas: [], bajas: [], primeraVez: true },
+    diagnostico: { avisos: [], totalArchivos: 0 },
+    historial: { cambios: [] }
+  };
+
+  /* ------------------------------------------------------------ utilidades */
+  const norm = (s) => String(s == null ? '' : s)
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+  const escap = (s) => String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+  const sinArticulo = (t) => String(t || '').replace(/^(el|la|los|las|un|una|unos|unas)\s+/i, '');
+  const claveTitulo = (t) => norm(sinArticulo(t));
+  const tieneEstanteria = (l) => l && l.estanteria !== '' && l.estanteria != null;
+
+  // Para ordenar por estantería: "0", "1"… y los que no tienen, al final
+  const claveEstante = (l) => tieneEstanteria(l)
+    ? String(l.estanteria).padStart(4, '0') + '·' + String(l.balda || '')
+    : 'zzzz';
+
+  const urlMedia = (tipo, nombre) => '/media/' + tipo + '/' + encodeURIComponent(nombre) +
+    (estado.version ? '?v=' + encodeURIComponent(estado.version) : '');
+  const img = (nombre) => urlMedia('thumb', nombre === undefined ? '' : nombre);
+
+  const ETIQUETA_ESTADO = { Disponible: 'Disponible', Prestado: 'Prestado', Donado: 'Donado', '': 'Sin estado' };
+
+  const hoyISO = () => {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  };
+
+  // "Estantería 7 · 5b" (la balda 0 significa "sin balda concreta"; estantería 0 es real)
+  const ubicacion = (l) => tieneEstanteria(l)
+    ? 'Estantería ' + l.estanteria + (l.balda && l.balda !== '0' ? ' · ' + l.balda : '')
+    : '';
+
+  function toast(texto, esError) {
+    const caja = $('#avisos');
+    const el = document.createElement('div');
+    el.className = 'toast' + (esError ? ' toast-error' : '');
+    el.textContent = texto;
+    caja.appendChild(el);
+    setTimeout(() => el.classList.add('toast-salir'), esError ? 4500 : 2800);
+    setTimeout(() => el.remove(), esError ? 4900 : 3200);
+  }
+
+  async function api(ruta, opciones) {
+    const res = await fetch(ruta, Object.assign({ headers: {} }, opciones));
+    let datos = null;
+    try { datos = await res.json(); } catch (e) { /* sin cuerpo */ }
+    if (!res.ok) throw new Error((datos && datos.error) || ('Error ' + res.status));
+    return datos;
+  }
+
+  /* ------------------------------------------------------------ tarjeta */
+  function tarjetaHTML(l) {
+    const portada = (l.portadas && l.portadas.length) ? l.portadas[0] : null;
+    const claseInsignia = 'insignia insignia-' + (l.estado || 'vacia');
+    const pie = [l.signatura, tieneEstanteria(l) ? ubicacion(l).replace('Estantería ', 'Est. ') : '', l.observaciones || '']
+      .filter(Boolean).join(' · ');
+    return `
+      <button class="tarjeta" data-id="${escap(l.id)}" type="button">
+        <span class="tarjeta-portada">
+          ${portada
+            ? `<img src="${img(portada)}" data-fallback="${urlMedia('img', portada)}" alt="Portada de ${escap(l.titulo)}" loading="lazy">`
+            : `<span class="tarjeta-sinPortada"><img src="/assets/img/logo-libros.png" alt=""><small>Sin portada</small></span>`}
+          <span class="${claseInsignia}"><i></i>${escap(ETIQUETA_ESTADO[l.estado] || l.estado)}</span>
+        </span>
+        <span class="tarjeta-texto">
+          <span class="tarjeta-titulo">${escap(l.titulo)}</span>
+          ${l.autor ? `<span class="tarjeta-autor">${escap(l.autor)}</span>` : ''}
+          ${pie ? `<span class="tarjeta-pie">${escap(pie)}</span>` : ''}
+        </span>
+      </button>`;
+  }
+
+  /* ------------------------------------------------------------ filtrado */
+  function filtra() {
+    const f = estado.filtros;
+    const texto = norm(f.texto);
+    const palabras = texto ? texto.split(/\s+/) : [];
+    const lista = estado.libros.filter((l) => {
+      if (f.estado && (l.estado || '') !== f.estado) return false;
+      if (f.signatura && (l.signatura || '') !== f.signatura) return false;
+      if (f.editorial && (l.editorial || '') !== f.editorial) return false;
+      if (f.soloPortada && !(l.portadas && l.portadas.length)) return false;
+      if (palabras.length) {
+        const pajar = norm([l.titulo, l.autor, l.editorial, l.sinopsis, l.signatura, l.estanteria, l.balda, l.observaciones, l.genero].join(' '));
+        for (const p of palabras) if (!pajar.includes(p)) return false;
+      }
+      return true;
+    });
+
+    const cmp = {
+      titulo: (a, b) => claveTitulo(a.titulo).localeCompare(claveTitulo(b.titulo), 'es'),
+      autor: (a, b) => String(a.autor || 'zzz').localeCompare(String(b.autor || 'zzz'), 'es'),
+      editorial: (a, b) => String(a.editorial || 'zzz').localeCompare(String(b.editorial || 'zzz'), 'es') ||
+        claveTitulo(a.titulo).localeCompare(claveTitulo(b.titulo), 'es'),
+      estanteria: (a, b) => claveEstante(a).localeCompare(claveEstante(b), 'es'),
+      listado: () => 0,
+      recientes: (a, b) => String(b.fechaEntrada || '').localeCompare(String(a.fechaEntrada || ''))
+    }[f.orden];
+    if (cmp) lista.sort(cmp);
+    return lista;
+  }
+
+  function pintar(desdeCero) {
+    if (desdeCero) estado.visibles = LOTE;
+    const lista = filtra();
+    const trozo = lista.slice(0, estado.visibles);
+    $('#rejilla').innerHTML = trozo.map(tarjetaHTML).join('');
+    $('#vacio').hidden = lista.length > 0;
+    $('#btnMas').hidden = lista.length <= estado.visibles;
+    $('#contador').textContent = lista.length
+      ? lista.length.toLocaleString('es-ES') + (lista.length === 1 ? ' libro' : ' libros')
+        + (lista.length > estado.visibles ? ' · mostrando ' + trozo.length : '')
+      : '';
+  }
+
+  function pintarPortadaDatos() {
+    const libs = estado.libros;
+    const cuenta = (e) => libs.filter((l) => l.estado === e).length;
+    const conPortada = libs.filter((l) => l.portadas && l.portadas.length).length;
+    $('#datosPortada').innerHTML =
+      '<b>' + libs.length.toLocaleString('es-ES') + '</b> libros en el catálogo · ' +
+      '<b class="n-disponible">' + cuenta('Disponible').toLocaleString('es-ES') + '</b> disponibles · ' +
+      (cuenta('Prestado') ? '<b class="n-prestado">' + cuenta('Prestado').toLocaleString('es-ES') + '</b> prestados · ' : '') +
+      '<b class="n-donado">' + cuenta('Donado').toLocaleString('es-ES') + '</b> donados · ' +
+      '<b>' + conPortada.toLocaleString('es-ES') + '</b> con portada';
+    const prov = estado.sesion.proveedor ? ' · ' + estado.sesion.proveedor : '';
+    $('#pieNota').textContent = 'Catálogo con ' + libs.length.toLocaleString('es-ES') + ' libros' + prov + '.';
+  }
+
+  function pintarFiltrosCategoria() {
+    const conteo = new Map();
+    const editoriales = new Map();
+    for (const l of estado.libros) {
+      const s = l.signatura || '';
+      if (s) conteo.set(s, (conteo.get(s) || 0) + 1);
+      const e = l.editorial || '';
+      if (e) editoriales.set(e, (editoriales.get(e) || 0) + 1);
+    }
+    const opciones = Array.from(conteo.entries()).sort((a, b) => b[1] - a[1]);
+    const selSig = $('#selSignatura');
+    const sigElegida = selSig.value;
+    selSig.innerHTML = '<option value="">Todas las categorías</option>' +
+      opciones.map(([s, n]) => `<option value="${escap(s)}">${escap(s)} (${n})</option>`).join('');
+    if (opciones.some(([s]) => s === sigElegida)) selSig.value = sigElegida;
+    $('#listaSignaturas').innerHTML = opciones.map(([s]) => `<option value="${escap(s)}">`).join('');
+
+    const eds = Array.from(editoriales.entries()).sort((a, b) => a[0].localeCompare(b[0], 'es'));
+    const selEd = $('#selEditorial');
+    const edElegida = selEd.value;
+    selEd.innerHTML = '<option value="">Todas las editoriales</option>' +
+      eds.map(([e, n]) => `<option value="${escap(e)}">${escap(e)} (${n})</option>`).join('');
+    if (eds.some(([e]) => e === edElegida)) selEd.value = edElegida;
+  }
+
+  /* ------------------------------------------------------------ detalle */
+  function imagenesDe(l) {
+    const lista = [];
+    for (const n of (l.portadas || [])) lista.push({ nombre: n, tipo: 'Portada' });
+    for (const n of (l.contraportadas || [])) lista.push({ nombre: n, tipo: 'Contraportada' });
+    return lista;
+  }
+
+  function abrirDetalle(id) {
+    const l = estado.libros.find((x) => x.id === id);
+    if (!l) return;
+    estado.detalleId = id;
+    estado.imagenActiva = 0;
+    pintarDetalle();
+    const panel = $('#panelDetalle');
+    if (!panel.open) panel.showModal();
+    if (location.hash !== '#libro/' + encodeURIComponent(id)) history.replaceState(null, '', '#libro/' + encodeURIComponent(id));
+  }
+
+  function cerrarDetalle() {
+    const panel = $('#panelDetalle');
+    if (panel.open) panel.close();
+    estado.detalleId = null;
+    if (location.hash) history.replaceState(null, '', location.pathname);
+  }
+
+  function pintarDetalle() {
+    const l = estado.libros.find((x) => x.id === estado.detalleId);
+    if (!l) return;
+    const imagenes = imagenesDe(l);
+    if (estado.imagenActiva >= imagenes.length) estado.imagenActiva = 0;
+    const activa = imagenes[estado.imagenActiva] || imagenes[0];
+    const socio = estado.sesion.logueado;
+
+    const meta = [
+      l.autor ? ['Autor', l.autor] : null,
+      l.editorial ? ['Editorial', l.editorial] : null,
+      l.signatura ? ['Categoría', l.signatura] : null,
+      tieneEstanteria(l) ? ['Ubicación', ubicacion(l)] : null,
+      l.paginas ? ['Páginas', l.paginas] : null,
+      l.genero ? ['Género', l.genero] : null,
+      l.fechaPublicacion ? ['Publicación', l.fechaPublicacion] : null,
+      l.fechaEntrada ? ['Entrada', l.fechaEntrada] : null,
+      l.fechaSalida && l.estado === 'Donado' ? ['Donado el', l.fechaSalida] : null
+    ].filter(Boolean);
+
+    $('#detEtiqueta').textContent = 'Ficha del catálogo' + (l.fila ? ' · fila ' + l.fila : '');
+
+    $('#detCuerpo').innerHTML = `
+      <div class="detalle">
+        <div class="detalle-imagenes">
+          <div class="detalle-principal">
+            ${activa
+              ? `<img id="detImagen" src="${urlMedia('img', activa.nombre)}" data-fallback="${img(activa.nombre)}" alt="${escap(activa.tipo)} de ${escap(l.titulo)}">`
+              : `<span class="tarjeta-sinPortada"><img src="/assets/img/logo-libros.png" alt=""><small>Sin imágenes</small></span>`}
+          </div>
+          <div class="detalle-miniaturas" id="detMiniaturas">
+            ${imagenes.map((im, i) => `
+              <button type="button" class="${i === estado.imagenActiva ? 'activa' : ''}" data-indice="${i}" title="${escap(im.tipo)}">
+                <img src="${img(im.nombre)}" data-fallback="${urlMedia('img', im.nombre)}" alt="" loading="lazy">
+                ${socio ? `<span class="quitar" data-quitar="${escap(im.nombre)}" title="Quitar imagen">×</span>` : ''}
+              </button>`).join('')}
+          </div>
+          <p class="nota">${imagenes.length ? imagenes.length + ' imagen(es) disponibles' : 'Este libro todavía no tiene foto'}</p>
+        </div>
+
+        <div class="detalle-info">
+          <h2>${escap(l.titulo)}</h2>
+          ${l.autor ? `<p class="detalle-autor">${escap(l.autor)}</p>` : ''}
+          <p class="estado-linea"><span class="insignia insignia-${l.estado || 'vacia'}"><i></i>${escap(ETIQUETA_ESTADO[l.estado] || l.estado)}</span></p>
+
+          ${meta.length ? `<dl class="detalle-meta">${meta.map(([k, v]) => `<div><dt>${escap(k)}</dt><dd>${escap(v)}</dd></div>`).join('')}</dl>` : ''}
+          ${l.sinopsis ? `<p class="detalle-sinopsis">${escap(l.sinopsis)}</p>` : '<p class="detalle-sinopsis nota">Sin sinopsis todavía.</p>'}
+          <div class="detalle-seccion">
+            <h3>Observaciones</h3>
+            <p class="detalle-observaciones ${l.observaciones ? '' : 'vacia'}">${l.observaciones ? escap(l.observaciones) : 'Sin observaciones'}</p>
+          </div>
+          ${l.infoArchivo ? `<a class="enlace-doc" href="${urlMedia('doc', l.infoArchivo)}">Descargar ficha original (${escap(l.infoArchivo)})</a>` : ''}
+
+          <div class="detalle-seccion solo-socios-detalle">
+            <h3>Cambiar el estado</h3>
+            <div class="estados">
+              ${['Disponible', 'Prestado', 'Donado'].map((e) =>
+                `<button type="button" data-estado="${e}" class="${l.estado === e ? 'activo' : ''}"><i class="punto punto-${e.toLowerCase()}"></i>${e}</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="detalle-seccion solo-socios-detalle">
+            <h3>Portadas y ficha</h3>
+            <div class="detalle-acciones">
+              <label class="boton boton-contorno">${(l.portadas && l.portadas.length) ? 'Cambiar portada' : 'Añadir portada'}
+                <input type="file" accept=".jpg,.jpeg,.png,.webp,image/*" data-subir="portada" hidden></label>
+              <label class="boton boton-contorno">${(l.contraportadas && l.contraportadas.length) ? 'Cambiar contraportada' : 'Añadir contraportada'}
+                <input type="file" accept=".jpg,.jpeg,.png,.webp,image/*" data-subir="contraportada" hidden></label>
+              <label class="boton boton-contorno">${l.infoArchivo ? 'Cambiar documento' : 'Subir documento'}
+                <input type="file" accept=".docx,.txt,.md,.pdf" data-subir="info" hidden></label>
+              <button class="boton boton-contorno" type="button" id="btnEditarFicha">Editar ficha</button>
+            </div>
+            <div id="editorFicha" hidden></div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function editorFicha(l) {
+    return `
+      <form class="formulario editor-ficha-form" id="formEditar">
+        <div class="formulario-rejilla">
+          <label class="campo ancho"><span>Título *</span><input type="text" name="titulo" value="${escap(l.titulo)}" required></label>
+          <label class="campo"><span>Autor</span><input type="text" name="autor" value="${escap(l.autor || '')}"></label>
+          <label class="campo"><span>Editorial</span><input type="text" name="editorial" value="${escap(l.editorial || '')}"></label>
+          <label class="campo"><span>Categoría</span><input type="text" name="signatura" value="${escap(l.signatura || '')}" list="listaSignaturas"></label>
+          <label class="campo"><span>Estantería</span><input type="text" name="estanteria" value="${escap(l.estanteria || '')}"></label>
+          <label class="campo"><span>Balda</span><input type="text" name="balda" value="${escap(l.balda || '')}"></label>
+          <label class="campo"><span>Páginas</span><input type="text" name="paginas" value="${escap(l.paginas || '')}"></label>
+          <label class="campo"><span>Género</span><input type="text" name="genero" value="${escap(l.genero || '')}"></label>
+          <label class="campo"><span>Publicación</span><input type="text" name="fechaPublicacion" value="${escap(l.fechaPublicacion || '')}"></label>
+          <label class="campo"><span>Fecha de entrada</span><input type="date" name="fechaEntrada" value="${escap(l.fechaEntrada || '')}"></label>
+          <label class="campo"><span>Fecha de salida</span><input type="date" name="fechaSalida" value="${escap(l.fechaSalida || '')}"></label>
+          <label class="campo ancho"><span>Sinopsis</span><textarea name="sinopsis" rows="5">${escap(l.sinopsis || '')}</textarea></label>
+          <label class="campo ancho"><span>Observaciones</span><input type="text" name="observaciones" value="${escap(l.observaciones || '')}"></label>
+        </div>
+        <p class="error" id="editarError" role="alert" hidden></p>
+        <div class="formulario-acciones">
+          <button class="boton boton-contorno" type="button" id="btnCancelarEdicion">Cancelar</button>
+          <button class="boton boton-principal" type="submit">Guardar</button>
+        </div>
+      </form>`;
+  }
+
+  function actualizarLibroLocal(libro) {
+    if (!libro) return;
+    const i = estado.libros.findIndex((x) => x.id === libro.id);
+    if (i >= 0) estado.libros[i] = libro;
+    else estado.libros.push(libro);
+  }
+
+  async function guardarLibro(id, campos) {
+    const actual = estado.libros.find((x) => x.id === id);
+    if (!actual) throw new Error('Libro no encontrado.');
+    const res = await api('/api/libros/' + encodeURIComponent(id), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'If-Match': actual._revision || '' },
+      body: JSON.stringify(campos)
+    });
+    actualizarLibroLocal(res.libro);
+    return res;
+  }
+
+  async function subirArchivo(id, tipo, archivo) {
+    const actual = estado.libros.find((x) => x.id === id);
+    if (!actual) throw new Error('Libro no encontrado.');
+    const fd = new FormData();
+    fd.append('tipo', tipo);
+    fd.append('archivo', archivo, archivo.name);
+    const res = await api('/api/libros/' + encodeURIComponent(id) + '/media', {
+      method: 'POST',
+      headers: { 'If-Match': actual._revision || '' },
+      body: fd
+    });
+    actualizarLibroLocal(res.libro);
+    return res.libro;
+  }
+
+  async function quitarMedia(id, nombre) {
+    const actual = estado.libros.find((x) => x.id === id);
+    if (!actual) throw new Error('Libro no encontrado.');
+    const res = await api('/api/libros/' + encodeURIComponent(id) + '/media?archivo=' + encodeURIComponent(nombre), {
+      method: 'DELETE',
+      headers: { 'If-Match': actual._revision || '' }
+    });
+    actualizarLibroLocal(res.libro);
+    return res.libro;
+  }
+
+  /* ------------------------------------------------------------ sesión */
+  function pintarSesion() {
+    const s = estado.sesion;
+    document.body.classList.toggle('socio', !!s.logueado);
+    $('#btnAcceso').textContent = s.logueado ? (s.usuario || 'Socio') : 'Entrar';
+    $('#btnNuevoLibro').hidden = !s.logueado;
+    $('#btnAjustes').hidden = !s.logueado;
+    $('#btnRevision').hidden = !s.logueado;
+    $('#btnHistorial').hidden = !s.logueado;
+    $('#avisoConexion').hidden = !s.error;
+    $('#avisoConexion').textContent = s.error || '';
+    if (estado.libros.length || s.proveedor) pintarPortadaDatos();
+  }
+
+  function pintarAjustes() {
+    const s = estado.sesion;
+    $('#ajustesUsuarioTexto').textContent = 'Sesión iniciada como «' + (s.usuario || 'socio') + '».';
+    $('#estadoNube').textContent = (s.proveedor || 'Nube') + ' · ' +
+      (s.ultimaSincronizacion ? 'Última comprobación: ' + fechaHora(s.ultimaSincronizacion) : 'Sin comprobación previa.') +
+      (s.error ? ' · ' + s.error : '');
+    $('#seccionImportar').hidden = !s.independiente;
+    const tieneLibros = estado.libros.length > 0;
+    $('#btnImportarExcel').disabled = tieneLibros;
+    $('#archivoImportar').disabled = tieneLibros;
+    $('#importarNota').textContent = tieneLibros
+      ? 'El catálogo ya tiene ' + estado.libros.length.toLocaleString('es-ES') + ' libros. La importación inicial solo se habilita con el catálogo vacío para proteger las ediciones.'
+      : 'Selecciona el Excel preparado (manantial-nube.xlsx) o el listado original con columnas A:K.';
+  }
+
+  let origenActual = null;
+
+  function pintarOrigen(o) {
+    origenActual = o;
+    const caja = $('#seccionOrigen');
+    if (!o || !o.editable) { caja.hidden = true; return; }
+    caja.hidden = false;
+    $('#origenError').hidden = true;
+    const esGoogle = o.tipo === 'google';
+    $('#origenTitulo').textContent = esGoogle ? 'Hoja de Google Sheets y carpeta de Drive' : 'Excel y carpeta de Microsoft 365';
+    $('#origenAyuda').textContent = esGoogle
+      ? 'Pega el enlace completo de Google Sheets / Drive o solo su ID. Si los archivos pertenecen a otra cuenta, compártelos con permiso de Editor con la cuenta conectada. Antes de guardar se comprueba el acceso sin alterar el catálogo actual.'
+      : 'Introduce los IDs reales de la unidad, el Excel y la carpeta en OneDrive/SharePoint. Antes de guardar se comprueba el acceso sin alterar el catálogo actual.';
+    $('#campoOrigenDrive').hidden = esGoogle;
+    $('#origenDriveId').required = !esGoogle;
+    $('#origenDriveId').value = o.driveId || '';
+    $('#origenSheetLabel').textContent = esGoogle ? 'Hoja de Google Sheets (enlace o ID)' : 'ID del archivo Excel';
+    $('#origenFolderLabel').textContent = esGoogle ? 'Carpeta de fotos en Google Drive (enlace o ID)' : 'ID de la carpeta de fotos';
+    $('#origenSheetId').value = esGoogle ? (o.sheetUrl || o.sheetId || '') : (o.excelId || '');
+    $('#origenFolderId').value = esGoogle ? (o.folderUrl || o.folderId || '') : (o.folderId || '');
+    $('#origenSheetName').value = o.sheetName || 'Catalogo';
+    const aHoja = $('#enlaceAbrirHoja');
+    const aCarpeta = $('#enlaceAbrirCarpeta');
+    if (esGoogle && o.sheetUrl) { aHoja.href = o.sheetUrl; aHoja.hidden = false; } else { aHoja.hidden = true; }
+    if (esGoogle && o.folderUrl) { aCarpeta.href = o.folderUrl; aCarpeta.hidden = false; } else { aCarpeta.hidden = true; }
+  }
+
+  async function cargarOrigen() {
+    try { pintarOrigen(await api('/api/origen')); }
+    catch (e) { $('#seccionOrigen').hidden = true; }
+  }
+
+  function abrirAjustes() {
+    pintarAjustes();
+    $('#origenEstado').hidden = true;
+    $('#origenError').hidden = true;
+    $('#panelAjustes').showModal();
+    cargarOrigen();
+    cargarSalud();
+  }
+
+  /* ------------------------------------------- revisión del catálogo */
+  let revisionGrupo = 'sinFoto';
+
+  const GRUPOS_REVISION = [
+    { id: 'altas', nombre: 'Nuevos en el listado' },
+    { id: 'bajas', nombre: 'Ya no están' },
+    { id: 'sinFoto', nombre: 'Sin foto' },
+    { id: 'sinUbicacion', nombre: 'Sin ubicación' },
+    { id: 'incompletos', nombre: 'Ficha incompleta' },
+    { id: 'sinEstado', nombre: 'Sin estado' }
+  ];
+
+  function librosDeGrupo(g) {
+    const L = estado.libros;
+    const nov = estado.novedades || { altas: [], bajas: [] };
+    if (g === 'altas') return (nov.altas || []).map((a) => L.find((l) => l.id === a.id) || a);
+    if (g === 'bajas') return (nov.bajas || []).map((b) => Object.assign({ titulo: b.titulo, autor: b.autor, _baja: true }, b));
+    if (g === 'sinFoto') return L.filter((l) => !(l.portadas && l.portadas.length));
+    if (g === 'sinUbicacion') return L.filter((l) => !tieneEstanteria(l));
+    if (g === 'incompletos') return L.filter((l) => !l.autor && !l.editorial);
+    if (g === 'sinEstado') return L.filter((l) => !l.estado);
+    return [];
+  }
+
+  function revisionLista() {
+    const texto = norm($('#revisionBuscar').value);
+    const est = $('#revisionEstanteria').value;
+    const estFiltro = $('#revisionEstado').value;
+    let lista = librosDeGrupo(revisionGrupo);
+    if (estFiltro) {
+      lista = estFiltro === '__sin__' ? lista.filter((l) => !l.estado) : lista.filter((l) => l.estado === estFiltro);
+    }
+    if (texto) lista = lista.filter((l) => norm([l.titulo, l.autor, l.editorial, l.signatura].join(' ')).includes(texto));
+    if (est !== '') lista = lista.filter((l) => String(l.estanteria ?? '') === est);
+    return lista.slice().sort((a, b) => {
+      const ua = claveEstante(a);
+      const ub = claveEstante(b);
+      if (ua !== ub) return ua.localeCompare(ub, 'es');
+      return claveTitulo(a.titulo || '').localeCompare(claveTitulo(b.titulo || ''), 'es');
+    });
+  }
+
+  function pintarRevision() {
+    const nov = estado.novedades || { altas: [], bajas: [], primeraVez: true, generado: '' };
+    $('#revisionResumen').textContent = nov.primeraVez
+      ? 'Revisa aquí los libros sin foto, sin ubicación, con ficha incompleta o sin estado. Cuando haya cambios externos desde Excel/Sheets, verás también las altas y bajas.'
+      : 'Última comparación: ' + fechaHora(nov.generado) + ' · ' +
+        (nov.altas || []).length + ' libros nuevos y ' + (nov.bajas || []).length + ' que ya no están en el listado.';
+
+    $('#revisionGrupos').innerHTML = GRUPOS_REVISION.map((g) => {
+      const n = (g.id === 'altas' || g.id === 'bajas') ? (nov[g.id] || []).length : librosDeGrupo(g.id).length;
+      return '<button type="button" data-grupo="' + g.id + '" class="' + (g.id === revisionGrupo ? 'activa' : '') + '">' +
+        g.nombre + ' <b>' + n.toLocaleString('es-ES') + '</b></button>';
+    }).join('');
+
+    const sel = $('#revisionEstanteria');
+    const ests = Array.from(new Set(librosDeGrupo(revisionGrupo).filter(tieneEstanteria).map((l) => String(l.estanteria))))
+      .sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+    const elegida = sel.value;
+    sel.innerHTML = '<option value="">Todas</option>' + ests.map((e) => '<option value="' + escap(e) + '">' + escap(e) + '</option>').join('');
+    if (ests.includes(elegida)) sel.value = elegida;
+
+    const lista = revisionLista();
+    const trozo = lista.slice(0, 300);
+    $('#revisionContador').textContent = lista.length
+      ? lista.length.toLocaleString('es-ES') + (lista.length === 1 ? ' libro' : ' libros') +
+        (lista.length > trozo.length ? ' · mostrando los primeros ' + trozo.length : '')
+      : (librosDeGrupo(revisionGrupo).length ? 'Ningún libro coincide con el filtro.' : '');
+
+    const pista = $('#revisionPista');
+    const todos = librosDeGrupo(revisionGrupo);
+    const donados = todos.filter((l) => l.estado === 'Donado').length;
+    if (!$('#revisionEstado').value && !$('#revisionBuscar').value && donados >= 5 && donados < todos.length &&
+        (revisionGrupo === 'sinFoto' || revisionGrupo === 'sinUbicacion' || revisionGrupo === 'incompletos')) {
+      pista.hidden = false;
+      pista.textContent = 'De estos ' + todos.length.toLocaleString('es-ES') + ' hay ' + donados.toLocaleString('es-ES') +
+        ' que están donados (ya se regalaron, por eso no tienen foto ni estantería) y ' +
+        (todos.length - donados).toLocaleString('es-ES') + ' que sí pueden necesitar atención. ' +
+        'Elige «Disponible» en el filtro de estado para ver solo esos.';
+    } else {
+      pista.hidden = true;
+    }
+
+    $('#revisionLista').innerHTML = trozo.length ? trozo.map((l) => {
+      const etiqueta = l.id && !l._baja ? 'button' : 'div';
+      const donde = [tieneEstanteria(l) ? ubicacion(l).replace('Estantería ', 'Est. ') : '', l.estado || '', l._baja ? 'baja en el listado' : '']
+        .filter(Boolean).join(' · ');
+      return '<' + etiqueta + ' class="revision-fila ' + (etiqueta === 'button' ? 'pulsable' : '') + '" ' +
+        (etiqueta === 'button' ? 'type="button" data-id="' + escap(l.id) + '"' : '') + '>' +
+        '<span class="texto"><span class="titulo">' + escap(l.titulo || '') + '</span>' +
+        '<span class="sub">' + escap([l.autor, l.editorial, l.observaciones].filter(Boolean).join(' · ')) + '</span></span>' +
+        '<span class="donde">' + escap(donde) + '</span></' + etiqueta + '>';
+    }).join('') : '<p class="revision-vacio">No hay libros en esta lista.</p>';
+
+    pintarDiagnostico();
+  }
+
+  /* ------------------------------------------- diagnóstico de archivos */
+  function diagnosticoFila(it) {
+    const etiqueta = it.id ? 'button' : 'div';
+    return '<' + etiqueta + ' class="revision-fila ' + (it.id ? 'pulsable' : '') + '" ' +
+      (it.id ? 'type="button" data-id="' + escap(it.id) + '"' : '') + '>' +
+      '<span class="texto"><span class="titulo">' + escap(it.texto || '') + '</span>' +
+      (it.detalle ? '<span class="sub">' + escap(it.detalle) + '</span>' : '') + '</span></' + etiqueta + '>';
+  }
+
+  function pintarDiagnostico() {
+    const caja = $('#diagnosticoCaja');
+    if (!caja) return;
+    caja.hidden = false;
+    const diag = estado.diagnostico || { avisos: [], totalArchivos: 0 };
+    const avisos = (diag.avisos || []).filter((a) => (a.items || []).length);
+    const total = avisos.reduce((n, a) => n + a.items.length, 0);
+    $('#diagnosticoTotal').textContent = total
+      ? total.toLocaleString('es-ES') + ' aviso' + (total === 1 ? '' : 's') +
+        ' en ' + avisos.length + ' grupo' + (avisos.length === 1 ? '' : 's')
+      : 'todo correcto';
+    $('#diagnosticoResumen').textContent = 'Se han revisado ' +
+      Number(diag.totalArchivos || 0).toLocaleString('es-ES') +
+      ' archivos disponibles en la carpeta configurada.';
+    $('#diagnosticoLista').innerHTML = avisos.length ? avisos.map((a) =>
+      '<section class="diagnostico-grupo">' +
+        '<h4>' + escap(a.nombre) + ' <b>' + (a.items || []).length.toLocaleString('es-ES') + '</b></h4>' +
+        (a.detalle ? '<p class="nota">' + escap(a.detalle) + '</p>' : '') +
+        '<div class="revision-lista">' + (a.items || []).slice(0, 60).map(diagnosticoFila).join('') + '</div>' +
+        ((a.items || []).length > 60
+          ? '<p class="nota">Se muestran los primeros 60 de ' + a.items.length.toLocaleString('es-ES') + '.</p>' : '') +
+      '</section>'
+    ).join('') : '<p class="revision-vacio">No se han encontrado archivos que falten ni duplicados.</p>';
+  }
+
+  async function abrirRevision() {
+    const panel = $('#panelRevision');
+    if (!panel.open) panel.showModal();
+    try { estado.novedades = await api('/api/novedades'); } catch (e) { estado.novedades = { altas: [], bajas: [], primeraVez: true }; }
+    try { estado.diagnostico = await api('/api/diagnostico'); } catch (e) { estado.diagnostico = { avisos: [], totalArchivos: 0 }; }
+    pintarRevision();
+  }
+
+  function descargarRevisionCsv() {
+    const lista = revisionLista();
+    const cabecera = ['Titulo', 'Autor', 'Editorial', 'Categoria', 'Estanteria', 'Balda', 'Estado', 'Observaciones'];
+    const filas = lista.map((l) => [l.titulo, l.autor, l.editorial, l.signatura, l.estanteria, l.balda, l.estado, l.observaciones]
+      .map((v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(';'));
+    const texto = '\uFEFF' + cabecera.join(';') + '\r\n' + filas.join('\r\n');
+    const blob = new Blob([texto], { type: 'text/csv;charset=utf-8' });
+    const enlace = document.createElement('a');
+    enlace.href = URL.createObjectURL(blob);
+    const grupo = (GRUPOS_REVISION.find((g) => g.id === revisionGrupo) || {}).nombre || revisionGrupo;
+    enlace.download = 'revision-' + grupo.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + hoyISO() + '.csv';
+    enlace.click();
+    setTimeout(() => URL.revokeObjectURL(enlace.href), 5000);
+  }
+
+  /* ------------------------------------------- mapa de estanterías */
+  const mapaEstado = new Map();
+
+  function mapaChip(l) {
+    const ayuda = (ETIQUETA_ESTADO[l.estado] || 'Sin estado') + (l.autor ? ' · ' + l.autor : '');
+    return '<button type="button" class="mapa-libro" data-id="' + escap(l.id) + '" title="' + escap(ayuda) + '">' +
+      '<span class="punto ' + (l.estado ? 'punto-' + norm(l.estado) : 'punto-vacia') + '"></span>' +
+      '<span class="mapa-libro-texto"><b>' + escap(l.titulo) + '</b>' +
+      (l.autor ? '<small>' + escap(l.autor) + '</small>' : '') + '</span></button>';
+  }
+
+  function claveBalda(a, b) {
+    if (a === '') return 1;
+    if (b === '') return -1;
+    return a.localeCompare(b, 'es', { numeric: true });
+  }
+
+  function pintarMapa() {
+    const filtro = norm($('#mapaBuscar').value);
+    const estantes = new Map();
+    let total = 0, donados = 0;
+    for (const l of estado.libros) {
+      if (l.estado === 'Donado') { donados++; continue; }
+      if (filtro && !norm([l.titulo, l.autor, l.editorial, l.signatura].join(' ')).includes(filtro)) continue;
+      const est = tieneEstanteria(l) ? String(l.estanteria) : '';
+      const balda = l.balda ? String(l.balda) : '';
+      if (!estantes.has(est)) estantes.set(est, new Map());
+      const baldas = estantes.get(est);
+      if (!baldas.has(balda)) baldas.set(balda, []);
+      baldas.get(balda).push(l);
+      total++;
+    }
+    const listaEstantes = Array.from(estantes.keys()).sort((a, b) => {
+      if (a === '') return 1;
+      if (b === '') return -1;
+      const na = parseFloat(a.replace(',', '.'));
+      const nb = parseFloat(b.replace(',', '.'));
+      if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb;
+      return a.localeCompare(b, 'es', { numeric: true });
+    });
+    const conEstante = listaEstantes.filter((e) => e !== '').length;
+    $('#mapaResumen').textContent = total.toLocaleString('es-ES') +
+      (total === 1 ? ' libro' : ' libros') + ' en ' + conEstante +
+      (conEstante === 1 ? ' estantería' : ' estanterías') +
+      (donados ? ' · ' + donados.toLocaleString('es-ES') + ' donados no se muestran' : '') +
+      (filtro ? ' · filtro: «' + $('#mapaBuscar').value.trim() + '»' : '');
+    $('#mapaEstantes').innerHTML = listaEstantes.length ? listaEstantes.map((est) => {
+      const baldas = estantes.get(est);
+      const librosEstante = Array.from(baldas.values()).reduce((n, x) => n + x.length, 0);
+      const listaBaldas = Array.from(baldas.keys()).sort(claveBalda);
+      const abierta = !!filtro || mapaEstado.get(est) === true;
+      return '<details class="mapa-estante" data-est="' + escap(est) + '"' + (abierta ? ' open' : '') + '>' +
+        '<summary class="mapa-estante-cabecera"><h3>' + (est !== '' ? 'Estantería ' + escap(est) : 'Sin estantería') + '</h3>' +
+        '<span>' + librosEstante.toLocaleString('es-ES') + ' libro' + (librosEstante === 1 ? '' : 's') + '</span>' +
+        '<i class="mapa-flecha" aria-hidden="true"></i></summary>' +
+        listaBaldas.map((balda) => {
+          const libros = baldas.get(balda).slice().sort((a, b) =>
+            claveTitulo(a.titulo).localeCompare(claveTitulo(b.titulo), 'es'));
+          const etiqueta = (!balda || balda === '0')
+            ? (est !== '' ? 'Sin balda concreta' : 'Sin ubicación')
+            : 'Balda ' + escap(balda);
+          return '<div class="mapa-balda"><p class="mapa-balda-titulo"><span>' + etiqueta + '</span>' +
+            '<b>' + libros.length + ' libro' + (libros.length === 1 ? '' : 's') + '</b></p>' +
+            '<div class="mapa-libros">' + libros.map(mapaChip).join('') + '</div></div>';
+        }).join('') +
+        '</details>';
+    }).join('') : '<p class="revision-vacio">No hay libros que mostrar' + (filtro ? ' con ese filtro.' : '.') + '</p>';
+
+    $$('.mapa-estante', $('#mapaEstantes')).forEach((d) => {
+      d.addEventListener('toggle', () => { mapaEstado.set(d.dataset.est, d.open); actualizarBotonMapa(); });
+    });
+    actualizarBotonMapa();
+  }
+
+  function actualizarBotonMapa() {
+    const detalles = $$('.mapa-estante', $('#mapaEstantes'));
+    const boton = $('#btnMapaTodo');
+    if (!boton) return;
+    boton.hidden = !detalles.length;
+    boton.textContent = detalles.length && detalles.every((d) => d.open) ? 'Plegar todo' : 'Desplegar todo';
+  }
+
+  function mapaTodo() {
+    const detalles = $$('.mapa-estante', $('#mapaEstantes'));
+    if (!detalles.length) return;
+    const abrir = !detalles.every((d) => d.open);
+    detalles.forEach((d) => { d.open = abrir; mapaEstado.set(d.dataset.est, abrir); });
+    actualizarBotonMapa();
+  }
+
+  function abrirMapa() {
+    const panel = $('#panelMapa');
+    if (!panel.open) panel.showModal();
+    $('#mapaBuscar').value = '';
+    pintarMapa();
+  }
+
+  /* ------------------------------------------- historial de cambios */
+  const ETIQUETA_ACCION = {
+    estado: 'Estado', ficha: 'Ficha', alta: 'Alta', archivo: 'Archivos',
+    deshacer: 'Deshacer', importacion: 'Importación'
+  };
+  const NOMBRE_CAMPO = {
+    titulo: 'Título', autor: 'Autor', editorial: 'Editorial', signatura: 'Categoría',
+    estanteria: 'Estantería', balda: 'Balda', estado: 'Estado', fechaEntrada: 'Entrada',
+    fechaSalida: 'Salida', observaciones: 'Observaciones', paginas: 'Páginas',
+    sinopsis: 'Sinopsis', genero: 'Género', fechaPublicacion: 'Publicación',
+    portadas: 'Portada', contraportadas: 'Contraportada', infoArchivo: 'Documento'
+  };
+
+  function resumenCambio(e) {
+    if (e.accion === 'alta') return 'Libro añadido al catálogo';
+    if (e.accion === 'importacion') return 'Catálogo importado desde Excel';
+    if (!e.antes || !e.despues) return '';
+    const partes = [];
+    for (const k of Object.keys(NOMBRE_CAMPO)) {
+      const a = e.antes[k], d = e.despues[k];
+      if (JSON.stringify(a ?? '') === JSON.stringify(d ?? '')) continue;
+      if (k === 'portadas' || k === 'contraportadas' || k === 'infoArchivo') {
+        const tiene = Array.isArray(d) ? d.length > 0 : Boolean(d);
+        partes.push(NOMBRE_CAMPO[k] + (tiene ? ' actualizada' : ' quitada'));
+      } else if (k === 'sinopsis') {
+        partes.push('Sinopsis editada');
+      } else {
+        partes.push(NOMBRE_CAMPO[k] + ': ' + (a || '—') + ' → ' + (d || '—'));
+      }
+    }
+    return partes.slice(0, 4).join(' · ') + (partes.length > 4 ? ' (+' + (partes.length - 4) + ')' : '');
+  }
+
+  function fechaHora(iso) {
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? String(iso || '')
+      : d.toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function historialEntrada(e) {
+    const puede = e.accion !== 'deshacer' && e.antes && e.despues && !e.deshecho;
+    const detalle = resumenCambio(e);
+    const meta = fechaHora(e.fecha) + (e.deshecho ? ' · deshecho' : '');
+    const accionEtiqueta = (e.accion === 'ficha' && e.antes && e.despues &&
+      Object.keys(NOMBRE_CAMPO).filter((k) => JSON.stringify(e.antes[k] ?? '') !== JSON.stringify(e.despues[k] ?? '')).join(',') === 'estado')
+      ? 'Estado'
+      : (ETIQUETA_ACCION[e.accion] || e.accion);
+    return '<article class="historial-fila' + (e.deshecho ? ' deshecho' : '') + '"' +
+      (e.libroId ? ' data-id="' + escap(e.libroId) + '"' : '') + '>' +
+      '<span class="insignia-accion">' + escap(accionEtiqueta) + '</span>' +
+      '<div class="historial-texto">' +
+        '<p class="historial-titulo">' + escap(e.titulo || (e.accion === 'importacion' ? 'Importación inicial' : '—')) + '</p>' +
+        (detalle ? '<p class="historial-detalle">' + escap(detalle) + '</p>' : '') +
+        '<p class="historial-meta">' + escap(meta) + '</p>' +
+      '</div>' +
+      (puede ? '<button type="button" class="boton boton-contorno boton-pequeno" data-deshacer="' + escap(e.id) + '">Deshacer</button>' : '') +
+    '</article>';
+  }
+
+  function pintarHistorial() {
+    const h = estado.historial || { cambios: [] };
+    const total = (h.cambios || []).length;
+    const filtro = norm($('#historialBuscar').value);
+    const lista = (h.cambios || []).filter((e) => !filtro ||
+      norm([e.titulo, resumenCambio(e), e.accion].join(' ')).includes(filtro));
+    $('#historialResumen').textContent = total
+      ? (filtro
+        ? lista.length.toLocaleString('es-ES') + ' coincidencias de ' + total.toLocaleString('es-ES') + ' cambios registrados.'
+        : total.toLocaleString('es-ES') + ' cambios registrados desde la web (se conservan los últimos 400). Los deshechos quedan como testigo.')
+      : 'Todavía no hay cambios registrados desde la web.';
+    $('#historialLista').innerHTML = lista.length
+      ? lista.slice(0, 200).map(historialEntrada).join('')
+      : '<p class="revision-vacio">' + (total
+        ? 'Ningún cambio coincide con el filtro.'
+        : 'Aquí aparecerán los cambios de estado, ediciones y subidas de archivos con opción de deshacer.') + '</p>';
+  }
+
+  async function abrirHistorial() {
+    const panel = $('#panelHistorial');
+    if (!panel.open) panel.showModal();
+    try { estado.historial = await api('/api/historial'); } catch (e) { estado.historial = { cambios: [] }; }
+    pintarHistorial();
+  }
+
+  /* ------------------------------------------- estado del sistema (salud) */
+  function tamano(bytes) {
+    const b = Number(bytes) || 0;
+    if (b >= 1024 * 1024 * 1024) return (b / (1024 * 1024 * 1024)).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' GB';
+    if (b >= 1024 * 1024) return (b / (1024 * 1024)).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' MB';
+    if (b >= 1024) return Math.round(b / 1024).toLocaleString('es-ES') + ' KB';
+    return b.toLocaleString('es-ES') + ' B';
+  }
+
+  function hace(iso) {
+    const ms = Date.now() - new Date(iso).getTime();
+    if (!isFinite(ms) || ms < 0) return '';
+    const min = Math.round(ms / 60000);
+    if (min < 1) return 'hace unos segundos';
+    if (min < 60) return 'hace ' + min + ' min';
+    const h = Math.floor(min / 60);
+    if (h < 48) return 'hace ' + h + ' h' + (min % 60 ? ' y ' + (min % 60) + ' min' : '');
+    return 'hace ' + Math.round(h / 24) + ' días';
+  }
+
+  function saludFila(nivel, titulo, detalle) {
+    return '<div class="salud-fila">' +
+      '<span class="salud-punto salud-' + nivel + '"></span>' +
+      '<div class="salud-texto"><b>' + escap(titulo) + '</b>' +
+      (detalle ? '<small>' + escap(detalle) + '</small>' : '') + '</div></div>';
+  }
+
+  function pintarSalud(s) {
+    const filas = [];
+    let problemas = 0;
+    const nivel = (bien, siMal) => {
+      if (!bien) problemas++;
+      return bien ? 'ok' : (siMal || 'mal');
+    };
+
+    filas.push(saludFila('ok', 'Servidor en marcha',
+      s.servidor.proveedor + ' · Node ' + s.servidor.node +
+      ' · desde ' + fechaHora(s.servidor.desde) + ' (' + hace(s.servidor.desde) + ')'));
+
+    const c = s.catalogo || {};
+    let detCat = Number(c.total || 0).toLocaleString('es-ES') + ' libros · ' +
+      Number(c.disponibles || 0).toLocaleString('es-ES') + ' disponibles · ' +
+      Number(c.conPortada || 0).toLocaleString('es-ES') + ' con portada';
+    let nivelCat = 'ok';
+    if (c.actualizando) { nivelCat = 'aviso'; detCat += ' · sincronizando ahora…'; }
+    else if (c.error) { nivelCat = 'mal'; problemas++; detCat += ' · último error: ' + c.error; }
+    else if (c.ultimaSincronizacion) { detCat += ' · última comprobación ' + fechaHora(c.ultimaSincronizacion); }
+    filas.push(saludFila(nivelCat, 'Catálogo y sincronización', detCat));
+
+    if (s.diagnostico) {
+      filas.push(saludFila(nivel(s.diagnostico.totalAvisos === 0, 'aviso'), 'Diagnóstico de archivos',
+        s.diagnostico.totalAvisos === 0
+          ? 'Sin avisos (' + Number(s.diagnostico.totalArchivos || 0).toLocaleString('es-ES') + ' archivos)'
+          : s.diagnostico.totalAvisos + ' aviso(s) · míralos en Revisión'));
+    }
+
+    const t = s.tamanos || {};
+    filas.push(saludFila('ok', 'Almacenamiento en el servidor',
+      'Datos ' + tamano(t.datos) + ' · archivos ' + tamano(t.media) + ' · caché ' + tamano(t.cache)));
+
+    $('#saludLista').innerHTML = filas.join('');
+    const resumen = $('#saludResumen');
+    resumen.textContent = problemas ? problemas + ' cosa(s) a revisar' : 'todo correcto';
+    resumen.className = 'nota ' + (problemas ? 'salud-resumen-mal' : 'salud-resumen-ok');
+  }
+
+  async function cargarSalud() {
+    try { pintarSalud(await api('/api/salud')); }
+    catch (e) { $('#saludLista').innerHTML = '<p class="nota">No se ha podido consultar el estado: ' + escap(e.message) + '</p>'; }
+  }
+
+  /* ------------------------------------------------------------ arranque */
+  async function cargarSesion() {
+    try { estado.sesion = await api('/api/estado'); } catch (e) { /* sin conexión */ }
+    pintarSesion();
+  }
+
+  async function cargarLibros() {
+    const datos = await api('/api/libros');
+    estado.libros = datos.libros || [];
+    estado.version = datos.generado || '';
+    pintarPortadaDatos();
+    pintarFiltrosCategoria();
+    pintar(false);
+    if ($('#panelDetalle').open && estado.detalleId) pintarDetalle();
+    if ($('#panelAjustes').open) pintarAjustes();
+    if ($('#panelRevision').open) {
+      try { estado.novedades = await api('/api/novedades'); } catch (e) { /* nada */ }
+      try { estado.diagnostico = await api('/api/diagnostico'); } catch (e) { /* nada */ }
+      pintarRevision();
+    }
+    if ($('#panelMapa').open) pintarMapa();
+    if ($('#panelHistorial').open) {
+      try { estado.historial = await api('/api/historial'); } catch (e) { /* nada */ }
+      pintarHistorial();
+    }
+  }
+
+  /* -------------------------------------------------- aviso y refresco en vivo */
+  async function aplicarCambioVersion(nuevaVersion) {
+    const caja = $('#avisoCatalogo');
+    if (!nuevaVersion || !estado.version || nuevaVersion === estado.version) return;
+    const ocupado = $('#panelDetalle').open || $('#panelRevision').open || $('#panelAjustes').open ||
+      $('#panelNuevo').open || $('#campoBuscar').value.trim() !== '';
+    if (!ocupado) {
+      try {
+        await cargarLibros();
+        toast('Catálogo actualizado');
+        caja.hidden = true;
+      } catch (e) { /* reintentará en la siguiente revisión */ }
+    } else {
+      $('#avisoCatalogoTexto').textContent = 'El catálogo se ha actualizado';
+      $('#btnActualizarVista').hidden = false;
+      caja.hidden = false;
+    }
+  }
+
+  async function revisarCatalogo() {
+    const caja = $('#avisoCatalogo');
+    let s;
+    try { s = await api('/api/estado'); } catch (e) { return; }
+    estado.sesion = s;
+    pintarSesion();
+    estado.actualizando = !!s.actualizando;
+    if (s.actualizando) {
+      $('#avisoCatalogoTexto').textContent = 'Actualizando el catálogo…';
+      $('#btnActualizarVista').hidden = true;
+      caja.hidden = false;
+      return;
+    }
+    if (s.version && estado.version && s.version !== estado.version) {
+      await aplicarCambioVersion(s.version);
+    } else {
+      caja.hidden = true;
+    }
+  }
+
+  function conectarEventos() {
+    if (typeof EventSource === 'undefined') return;
+    try {
+      const es = new EventSource('/api/eventos');
+      es.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          if (data && data.version && estado.version && data.version !== estado.version) {
+            aplicarCambioVersion(data.version);
+          }
+        } catch (e) { /* ignorar */ }
+      };
+    } catch (e) { /* fallback a sondeo */ }
+  }
+
+  /* ------------------------------------------------------------ eventos */
+  function conectar() {
+    // Fallback de imágenes sin manejadores inline (compatible con CSP estricta)
+    document.addEventListener('error', (e) => {
+      const el = e.target;
+      if (!el || el.tagName !== 'IMG') return;
+      if (el.dataset.fallback && el.dataset.fallbackUsado !== '1') {
+        el.dataset.fallbackUsado = '1';
+        el.src = el.dataset.fallback;
+      } else if (el.dataset.fallbackLogo !== '1') {
+        el.dataset.fallbackLogo = '1';
+        el.src = '/assets/img/logo-libros.png';
+      }
+    }, true);
+
+    $('#formBuscador').addEventListener('submit', (e) => e.preventDefault());
+    let temporizador;
+    $('#campoBuscar').addEventListener('input', (e) => {
+      const v = e.target.value;
+      $('#btnLimpiar').hidden = !v;
+      clearTimeout(temporizador);
+      temporizador = setTimeout(() => { estado.filtros.texto = v; pintar(true); }, 140);
+    });
+    $('#btnLimpiar').addEventListener('click', () => {
+      $('#campoBuscar').value = '';
+      $('#btnLimpiar').hidden = true;
+      estado.filtros.texto = '';
+      pintar(true);
+      $('#campoBuscar').focus();
+    });
+
+    $$('.pildora').forEach((p) => p.addEventListener('click', () => {
+      $$('.pildora').forEach((x) => x.classList.toggle('activa', x === p));
+      estado.filtros.estado = p.dataset.estado;
+      pintar(true);
+    }));
+    $('#selSignatura').addEventListener('change', (e) => { estado.filtros.signatura = e.target.value; pintar(true); });
+    $('#selEditorial').addEventListener('change', (e) => { estado.filtros.editorial = e.target.value; pintar(true); });
+    $('#selOrden').addEventListener('change', (e) => { estado.filtros.orden = e.target.value; pintar(true); });
+    $('#chkPortada').addEventListener('change', (e) => { estado.filtros.soloPortada = e.target.checked; pintar(true); });
+    $('#btnMas').addEventListener('click', () => { estado.visibles += LOTE; pintar(false); });
+
+    document.addEventListener('click', (e) => {
+      const t = e.target.closest('.tarjeta');
+      if (t) { abrirDetalle(t.dataset.id); return; }
+    });
+
+    $('#btnCerrarDetalle').addEventListener('click', cerrarDetalle);
+    $('#panelDetalle').addEventListener('close', () => {
+      estado.detalleId = null;
+      if (location.hash) history.replaceState(null, '', location.pathname);
+    });
+    $('#panelDetalle').addEventListener('click', (e) => {
+      if (e.target === $('#panelDetalle')) cerrarDetalle();
+    });
+
+    // Galería y acciones de la ficha
+    $('#detCuerpo').addEventListener('click', async (e) => {
+      const l = estado.libros.find((x) => x.id === estado.detalleId);
+      if (!l) return;
+
+      const quitar = e.target.closest('[data-quitar]');
+      if (quitar) {
+        e.preventDefault(); e.stopPropagation();
+        if (!confirm('¿Quitar la imagen «' + quitar.dataset.quitar + '» de esta ficha? Podrás deshacerlo desde el Historial.')) return;
+        try {
+          await quitarMedia(l.id, quitar.dataset.quitar);
+          estado.imagenActiva = 0;
+          pintarDetalle(); pintar(false); pintarPortadaDatos();
+          toast('Imagen quitada');
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
+
+      const mini = e.target.closest('[data-indice]');
+      if (mini) { estado.imagenActiva = Number(mini.dataset.indice); pintarDetalle(); return; }
+
+      const botonEstado = e.target.closest('.estados button');
+      if (botonEstado) {
+        const nuevoEstado = botonEstado.dataset.estado;
+        const cambios = { estado: nuevoEstado };
+        if (nuevoEstado === 'Donado' && !l.fechaSalida) cambios.fechaSalida = hoyISO();
+        botonEstado.disabled = true;
+        try {
+          await guardarLibro(l.id, cambios);
+          pintarDetalle(); pintar(false); pintarPortadaDatos();
+          toast('Estado: ' + nuevoEstado);
+        } catch (err) {
+          toast(err.message, true);
+          botonEstado.disabled = false;
+        }
+        return;
+      }
+
+      if (e.target.closest('#btnEditarFicha')) {
+        $('#editorFicha').innerHTML = editorFicha(l);
+        $('#editorFicha').hidden = false;
+        $('#btnEditarFicha').hidden = true;
+        return;
+      }
+      if (e.target.closest('#btnCancelarEdicion')) {
+        $('#editorFicha').hidden = true; $('#editorFicha').innerHTML = '';
+        $('#btnEditarFicha').hidden = false;
+        return;
+      }
+    });
+
+    // Guardar editor de ficha
+    $('#detCuerpo').addEventListener('submit', async (e) => {
+      if (e.target.id !== 'formEditar') return;
+      e.preventDefault();
+      const l = estado.libros.find((x) => x.id === estado.detalleId);
+      if (!l) return;
+      const boton = e.target.querySelector('button[type="submit"]');
+      const datos = new FormData(e.target);
+      const campos = {};
+      datos.forEach((v, k) => { campos[k] = String(v); });
+      if (boton) boton.disabled = true;
+      try {
+        await guardarLibro(l.id, campos);
+        $('#editorFicha').hidden = true; $('#editorFicha').innerHTML = '';
+        $('#btnEditarFicha').hidden = false;
+        pintarDetalle(); pintar(false); pintarPortadaDatos(); pintarFiltrosCategoria();
+        toast('Ficha guardada');
+      } catch (err) {
+        const err1 = $('#editarError'); err1.textContent = err.message; err1.hidden = false;
+        if (boton) boton.disabled = false;
+      }
+    });
+
+    // Subidas en la ficha
+    $('#detCuerpo').addEventListener('change', async (e) => {
+      const input = e.target.closest('[data-subir]');
+      if (!input || !input.files || !input.files.length) return;
+      const l = estado.libros.find((x) => x.id === estado.detalleId);
+      if (!l) return;
+      const tipo = input.dataset.subir;
+      const archivo = input.files[0];
+      if (archivo.size > 30 * 1024 * 1024) { toast('El archivo es demasiado grande (máx. 30 MB)', true); input.value = ''; return; }
+      toast('Subiendo ' + (tipo === 'info' ? 'documento' : tipo) + '…');
+      try {
+        await subirArchivo(l.id, tipo, archivo);
+        estado.imagenActiva = 0;
+        pintarDetalle(); pintar(false); pintarPortadaDatos();
+        toast('Listo: ' + (tipo === 'info' ? 'documento actualizado' : tipo + ' actualizada'));
+      } catch (err) { toast(err.message, true); }
+      input.value = '';
+    });
+
+    // Acceso y ajustes
+    $('#btnAjustes').addEventListener('click', () => { if (estado.sesion.logueado) abrirAjustes(); });
+    $('#btnAcceso').addEventListener('click', () => {
+      if (estado.sesion.logueado) { abrirAjustes(); return; }
+      $('#accesoError').hidden = true;
+      $('#panelAcceso').showModal();
+      $('#accesoClave').value = '';
+      setTimeout(() => ($('#accesoUsuario').value ? $('#accesoClave') : $('#accesoUsuario')).focus(), 50);
+    });
+    $('#formAcceso').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = $('#accesoError');
+      const boton = e.target.querySelector('button[type="submit"]');
+      err.hidden = true;
+      if (boton) boton.disabled = true;
+      try {
+        await api('/api/login', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ usuario: $('#accesoUsuario').value, clave: $('#accesoClave').value })
+        });
+        $('#panelAcceso').close();
+        $('#accesoClave').value = '';
+        await cargarSesion();
+        if (estado.detalleId) pintarDetalle();
+        toast('Bienvenido/a, ' + (estado.sesion.usuario || ''));
+      } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+      finally { if (boton) boton.disabled = false; }
+    });
+
+    $('#btnSincronizar').addEventListener('click', async () => {
+      const boton = $('#btnSincronizar');
+      boton.disabled = true;
+      try {
+        await api('/api/sync', { method: 'POST' });
+        await cargarSesion();
+        await cargarLibros();
+        pintarAjustes();
+        cargarSalud();
+        toast('Catálogo actualizado');
+      } catch (ex) { toast(ex.message, true); }
+      finally { boton.disabled = false; }
+    });
+
+    $('#formOrigen').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!origenActual || !origenActual.editable) return;
+      const boton = $('#btnGuardarOrigen');
+      const err = $('#origenError');
+      const est = $('#origenEstado');
+      err.hidden = true;
+      est.hidden = false;
+      est.textContent = 'Comprobando acceso a la hoja y la carpeta…';
+      boton.disabled = true;
+      const payload = origenActual.tipo === 'google'
+        ? {
+            sheetId: $('#origenSheetId').value.trim(),
+            folderId: $('#origenFolderId').value.trim(),
+            sheetName: $('#origenSheetName').value.trim() || 'Catalogo'
+          }
+        : {
+            driveId: $('#origenDriveId').value.trim(),
+            excelId: $('#origenSheetId').value.trim(),
+            folderId: $('#origenFolderId').value.trim(),
+            sheetName: $('#origenSheetName').value.trim() || 'Catalogo'
+          };
+      try {
+        const data = await api('/api/origen', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        pintarOrigen(data.origen);
+        est.hidden = false;
+        est.textContent = '✓ Conectado: ' + data.libros.toLocaleString('es-ES') + ' libros y ' + data.archivos.toLocaleString('es-ES') + ' archivos.';
+        await cargarSesion();
+        await cargarLibros();
+        pintarAjustes();
+        cargarSalud();
+        toast('Enlaces actualizados');
+      } catch (ex) {
+        est.hidden = true;
+        err.textContent = ex.message;
+        err.hidden = false;
+      } finally {
+        boton.disabled = false;
+      }
+    });
+
+    $('#formImportar').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const boton = $('#btnImportarExcel');
+      boton.disabled = true;
+      try {
+        const data = await api('/api/importar', { method: 'POST', body: new FormData(e.target) });
+        e.target.reset();
+        await cargarSesion();
+        await cargarLibros();
+        pintarAjustes();
+        cargarSalud();
+        toast(data.total + ' libros importados');
+      } catch (ex) { toast(ex.message, true); }
+      finally { pintarAjustes(); }
+    });
+
+    $('#formArchivos').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const boton = $('#btnSubirLote');
+      boton.disabled = true;
+      try {
+        const data = await api('/api/archivos', { method: 'POST', body: new FormData(e.target) });
+        const pre = $('#informeArchivos');
+        pre.hidden = false;
+        pre.textContent = data.subidos + ' archivo(s) subido(s) · ' + data.asociados + ' asociado(s).' +
+          (data.avisos && data.avisos.length ? '\n' + data.avisos.join('\n') : '');
+        e.target.reset();
+        await cargarLibros();
+        cargarSalud();
+        toast('Archivos procesados (' + data.subidos + ' subidos)');
+      } catch (ex) { toast(ex.message, true); }
+      finally { boton.disabled = false; }
+    });
+
+    $('#btnSaludRefrescar').addEventListener('click', cargarSalud);
+
+    $('#btnSalir').addEventListener('click', async () => {
+      try {
+        await api('/api/logout', { method: 'POST' });
+        $('#panelAjustes').close();
+        await cargarSesion();
+        if (estado.detalleId) pintarDetalle();
+        toast('Sesión cerrada');
+      } catch (ex) { toast(ex.message, true); }
+    });
+
+    // Historial de cambios
+    $('#btnHistorial').addEventListener('click', abrirHistorial);
+    $('#historialBuscar').addEventListener('input', pintarHistorial);
+    $('#historialLista').addEventListener('click', async (e) => {
+      const boton = e.target.closest('[data-deshacer]');
+      if (boton) {
+        e.stopPropagation();
+        if (!confirm('¿Deshacer este cambio?')) return;
+        boton.disabled = true;
+        try {
+          await api('/api/historial/deshacer', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: boton.dataset.deshacer })
+          });
+          toast('Cambio deshecho');
+          await cargarLibros();
+          await abrirHistorial();
+        } catch (err) { toast(err.message, true); boton.disabled = false; }
+        return;
+      }
+      const fila = e.target.closest('[data-id]');
+      if (fila) abrirDetalle(fila.dataset.id);
+    });
+
+    // Mapa de estanterías
+    $('#btnMapa').addEventListener('click', abrirMapa);
+    $('#mapaBuscar').addEventListener('input', pintarMapa);
+    $('#btnMapaTodo').addEventListener('click', mapaTodo);
+    $('#mapaEstantes').addEventListener('click', (e) => {
+      const b = e.target.closest('.mapa-libro');
+      if (b) abrirDetalle(b.dataset.id);
+    });
+
+    // Revisión del catálogo
+    $('#btnRevision').addEventListener('click', abrirRevision);
+    $('#revisionGrupos').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-grupo]');
+      if (!b) return;
+      revisionGrupo = b.dataset.grupo;
+      $('#revisionBuscar').value = '';
+      pintarRevision();
+    });
+    $('#revisionBuscar').addEventListener('input', () => pintarRevision());
+    $('#revisionEstado').addEventListener('change', () => pintarRevision());
+    $('#revisionEstanteria').addEventListener('change', () => pintarRevision());
+    $('#revisionLista').addEventListener('click', (e) => {
+      const fila = e.target.closest('[data-id]');
+      if (fila) abrirDetalle(fila.dataset.id);
+    });
+    $('#diagnosticoLista').addEventListener('click', (e) => {
+      const fila = e.target.closest('[data-id]');
+      if (fila) abrirDetalle(fila.dataset.id);
+    });
+    $('#btnRevisionCsv').addEventListener('click', descargarRevisionCsv);
+    $('#btnRevisionCerrar').addEventListener('click', () => $('#panelRevision').close());
+
+    // Aviso de actualización
+    $('#btnActualizarVista').addEventListener('click', async () => {
+      const boton = $('#btnActualizarVista');
+      boton.disabled = true;
+      try {
+        await cargarLibros();
+        toast('Catálogo actualizado');
+      } catch (ex) { toast(ex.message, true); }
+      boton.disabled = false;
+      revisarCatalogo();
+    });
+
+    setInterval(revisarCatalogo, 20000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarCatalogo(); });
+
+    // Libro nuevo
+    $('#btnNuevoLibro').addEventListener('click', () => {
+      $('#formNuevo').reset();
+      $('#nuevoError').hidden = true;
+      $('#nuevoEntrada').value = hoyISO();
+      $('#campoNuevoSalida').hidden = true;
+      $('#panelNuevo').showModal();
+      setTimeout(() => $('#nuevoTitulo').focus(), 50);
+    });
+    $('#nuevoEstado').addEventListener('change', () => {
+      const donado = $('#nuevoEstado').value === 'Donado';
+      $('#campoNuevoSalida').hidden = !donado;
+      if (donado && !$('#nuevoSalida').value) $('#nuevoSalida').value = hoyISO();
+    });
+    $('#formNuevo').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = $('#nuevoError');
+      const boton = $('#btnGuardarNuevo');
+      err.hidden = true;
+      boton.disabled = true;
+      const campos = {
+        titulo: $('#nuevoTitulo').value, autor: $('#nuevoAutor').value, editorial: $('#nuevoEditorial').value,
+        signatura: $('#nuevoSignatura').value, estanteria: $('#nuevoEstanteria').value, balda: $('#nuevoBalda').value,
+        estado: $('#nuevoEstado').value, paginas: $('#nuevoPaginas').value, genero: $('#nuevoGenero').value,
+        sinopsis: $('#nuevoSinopsis').value, observaciones: $('#nuevoObservaciones').value,
+        fechaEntrada: $('#nuevoEntrada').value, fechaSalida: $('#nuevoSalida').value
+      };
+      try {
+        const res = await api('/api/libros', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(campos) });
+        actualizarLibroLocal(res.libro);
+        $('#panelNuevo').close();
+        e.target.reset();
+        pintar(false); pintarPortadaDatos(); pintarFiltrosCategoria();
+        toast('Libro añadido');
+        abrirDetalle(res.libro.id);
+      } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+      finally { boton.disabled = false; }
+    });
+
+    // Menú de la cabecera en móvil
+    (function () {
+      const cabecera = $('.cabecera');
+      const boton = $('#btnMenu');
+      const nav = $('#cabeceraAcciones');
+      if (!cabecera || !boton || !nav) return;
+      const cerrarMenu = () => { cabecera.classList.remove('menu-abierto'); boton.setAttribute('aria-expanded', 'false'); };
+      boton.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const abierto = cabecera.classList.toggle('menu-abierto');
+        boton.setAttribute('aria-expanded', abierto ? 'true' : 'false');
+      });
+      nav.addEventListener('click', (e) => { if (e.target.closest('.boton')) cerrarMenu(); });
+      document.addEventListener('click', (e) => {
+        if (!cabecera.classList.contains('menu-abierto')) return;
+        if (e.target.closest('#cabeceraAcciones') || e.target.closest('#btnMenu')) return;
+        cerrarMenu();
+      });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarMenu(); });
+      window.addEventListener('resize', () => { if (window.innerWidth > 720) cerrarMenu(); });
+    })();
+
+    $$('[data-cerrar]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
+    $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && $('#panelDetalle').open) cerrarDetalle();
+      const tag = document.activeElement ? document.activeElement.tagName : '';
+      const enCampo = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      const hayDialogo = !!document.querySelector('dialog[open]');
+      if (e.key === '/' && !enCampo && !hayDialogo) { e.preventDefault(); $('#campoBuscar').focus(); }
+    });
+    window.addEventListener('hashchange', () => {
+      const m = /^#libro\/(.+)$/.exec(location.hash);
+      if (m) abrirDetalle(decodeURIComponent(m[1]));
+    });
+  }
+
+  /* ------------------------------------------------------------ inicio */
+  (async function iniciar() {
+    conectar();
+    await cargarSesion();
+    try { await cargarLibros(); } catch (e) { toast('No se pudo cargar el catálogo: ' + e.message, true); }
+    conectarEventos();
+    const m = /^#libro\/(.+)$/.exec(location.hash);
+    if (m) abrirDetalle(decodeURIComponent(m[1]));
+  })();
+})();

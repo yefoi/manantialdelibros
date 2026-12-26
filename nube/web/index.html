@@ -1,30 +1,363 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Manantial de Libros · Catálogo</title>
-  <link rel="icon" href="/assets/icono.ico"><link rel="stylesheet" href="/style.css">
-  <script src="/app.js" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Manantial de Libros · Biblioteca</title>
+<meta name="description" content="Biblioteca comunitaria Manantial de Libros: consulta qué libros están disponibles, prestados o donados.">
+<meta name="theme-color" content="#F2F5F7">
+<link rel="icon" href="/assets/icono.ico" sizes="any">
+<link rel="apple-touch-icon" href="/assets/img/icono-180.png">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header class="cabecera"><a class="marca" href="/"><img src="/assets/img/logo-libros.png" alt=""><span>Manantial<br><b>de Libros</b></span></a><nav aria-label="Acciones"><button id="verMapa">Estanterías</button><button id="acceso">Entrar</button></nav></header>
-  <main>
-    <section class="intro"><p class="ceja">REFUGIO KOINÉ · BIBLIOTECA COMUNITARIA</p><h1>Un libro, un encuentro.</h1><p>Explora nuestra biblioteca y encuentra tu próxima lectura.</p><p id="resumen" class="nota" aria-live="polite">Cargando el catálogo…</p></section>
-    <p id="conexion" class="aviso" role="status" hidden></p>
-    <form id="busqueda" class="filtros" role="search"><label class="buscador"><span>Busca un libro</span><input id="texto" type="search" placeholder="Título, autor o editorial…"></label><label><span>Estado</span><select id="estado"><option value="">Todos</option><option>Disponible</option><option>Prestado</option><option>Donado</option></select></label><label><span>Categoría</span><select id="categoria"><option value="">Todas</option></select></label><button type="button" id="nuevo" class="principal" hidden>Añadir libro</button></form>
-    <section id="catalogo" class="rejilla" aria-label="Libros"></section>
-    <p id="vacio" class="vacio" hidden>No hay libros que coincidan con la búsqueda.</p><button id="mas" class="mas" hidden>Mostrar más libros</button>
-    <section id="mapa" aria-label="Mapa de estanterías" hidden><h2>En nuestras estanterías</h2><p class="nota">Los libros donados ya no aparecen en el mapa.</p><div id="estantes"></div></section>
-  </main>
-  <footer>Manantial de Libros · Fundación Manantial <span id="proveedor"></span></footer>
-  <div id="avisos" role="status" aria-live="polite"></div>
-  <dialog id="detalle"><button class="cerrar" data-cerrar="detalle" aria-label="Cerrar ficha">×</button><div id="ficha"></div></dialog>
-  <dialog id="login"><button class="cerrar" data-cerrar="login" aria-label="Cerrar acceso">×</button><h2>Acceso de socios</h2><p>Consulta libre. La edición está reservada al personal de la biblioteca.</p><form id="formLogin"><label>Usuario<input name="usuario" autocomplete="username" required></label><label>Contraseña<input name="clave" type="password" autocomplete="current-password" required></label><p class="error" id="errorLogin" role="alert"></p><button class="principal">Entrar</button></form></dialog>
-  <dialog id="admin"><button class="cerrar" data-cerrar="admin" aria-label="Cerrar gestión">×</button><h2>Gestión de la biblioteca</h2><p id="estadoNube" class="nota"></p><div class="acciones"><button id="sincronizar">Actualizar desde la nube</button><a class="boton" href="/api/exportar.xlsx">Descargar Excel</a><a class="boton" href="/api/copia.json">Copia del catálogo (JSON)</a><button id="salir">Cerrar sesión</button></div>
-    <section id="importacion" hidden><h3>Importar el catálogo inicial</h3><p>Selecciona el Excel preparado o el listado original con columnas A:K. El catálogo debe estar vacío.</p><form id="formImportar"><label>Excel .xlsx<input name="archivo" type="file" accept=".xlsx" required></label><button>Importar Excel</button></form></section>
-    <section><h3>Subir la carpeta de fotos y documentos</h3><p>Selecciona hasta 100 archivos y 32 MB por envío. Se conservan los nombres de la preparación. Las asociaciones ambiguas se dejan para revisión.</p><form id="formArchivos"><label>Fotos y documentos<input name="archivos" type="file" accept=".jpg,.jpeg,.png,.webp,.docx,.pdf,.txt,.md" multiple required></label><button>Subir archivos</button></form><pre id="informe" class="nota"></pre></section>
-    <section><h3>Historial de cambios de la web</h3><p class="nota">Los cambios realizados directamente en Excel o Google Sheets se consultan en el historial de esas herramientas.</p><button id="cargarHistorial">Ver historial</button><div id="historial"></div></section>
-    <p class="nota">La copia JSON incluye las fichas y el historial. Para una copia completa conserva también las fotos y la carpeta privada de datos del alojamiento.</p>
-  </dialog>
+
+<header class="cabecera">
+  <a class="marca" href="/">
+    <img class="marca-logo" src="/assets/img/logo-libros.png" alt="Manantial de Libros" width="38" height="38">
+    <span class="marca-texto">Manantial de Libros</span>
+  </a>
+  <div class="cabecera-derecha">
+    <a class="fundacion" href="https://www.fundacionmanantial.org" target="_blank" rel="noopener"
+       title="Manantial de Libros es una biblioteca de Fundación Manantial">
+      <svg class="fundacion-m" viewBox="0 0 100 100" aria-hidden="true">
+        <g fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M25 76V22"/><path d="M25 22 46 50"/><path d="M54 57 75 22"/><path d="M75 22v54"/>
+        </g>
+      </svg>
+      <span class="fundacion-texto"><small>Fundación</small><strong>Manantial</strong></span>
+    </a>
+    <button class="menu-boton" id="btnMenu" type="button" aria-label="Abrir menú" aria-expanded="false" aria-controls="cabeceraAcciones">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+    <nav class="cabecera-acciones" id="cabeceraAcciones" aria-label="Acciones">
+      <button class="boton boton-fantasma" id="btnMapa" type="button">Estanterías</button>
+      <button class="boton boton-fantasma solo-socios" id="btnRevision" type="button" hidden>Revisión</button>
+      <button class="boton boton-fantasma solo-socios" id="btnHistorial" type="button" hidden>Historial</button>
+      <button class="boton boton-fantasma solo-socios" id="btnNuevoLibro" type="button" hidden>Añadir libro</button>
+      <button class="boton boton-fantasma solo-socios" id="btnAjustes" type="button" hidden>Ajustes</button>
+      <button class="boton boton-principal" id="btnAcceso" type="button">Entrar</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="portada">
+    <img class="portada-logo" src="/assets/img/logo-libros.png" alt="" width="124" height="124">
+    <p class="portada-antetitulo">Biblioteca comunitaria</p>
+    <h1>Manantial de Libros</h1>
+    <p class="portada-lema">Un manantial de lecturas para quien busca un refugio.<br>
+      Consulta qué hay disponible en las estanterías, qué se ha prestado y qué se ha donado.</p>
+    <form class="buscador" id="formBuscador" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      <input type="search" id="campoBuscar" placeholder="Buscar por título, autor, editorial o sinopsis…" autocomplete="off" aria-label="Buscar libros">
+      <button type="button" class="limpiar" id="btnLimpiar" hidden aria-label="Borrar búsqueda">×</button>
+    </form>
+    <p class="portada-datos" id="datosPortada" aria-live="polite">Cargando el catálogo…</p>
+    <p class="aviso aviso-conexion" id="avisoConexion" role="status" hidden></p>
+  </section>
+
+  <section class="barra-filtros">
+    <div class="filtros" role="group" aria-label="Filtrar por estado">
+      <button class="pildora activa" type="button" data-estado="">Todos</button>
+      <button class="pildora" type="button" data-estado="Disponible"><span class="punto punto-disponible"></span>Disponibles</button>
+      <button class="pildora" type="button" data-estado="Prestado"><span class="punto punto-prestado"></span>Prestados</button>
+      <button class="pildora" type="button" data-estado="Donado"><span class="punto punto-donado"></span>Donados</button>
+    </div>
+    <div class="filtros-secundarios">
+      <label class="campo">
+        <span>Categoría</span>
+        <select id="selSignatura"><option value="">Todas</option></select>
+      </label>
+      <label class="campo">
+        <span>Editorial</span>
+        <select id="selEditorial"><option value="">Todas</option></select>
+      </label>
+      <label class="campo">
+        <span>Ordenar por</span>
+        <select id="selOrden">
+          <option value="titulo">Título (A–Z)</option>
+          <option value="autor">Autor (A–Z)</option>
+          <option value="editorial">Editorial (A–Z)</option>
+          <option value="estanteria">Estantería (0 → 7)</option>
+          <option value="listado">Orden del listado</option>
+          <option value="recientes">Añadidos recientemente</option>
+        </select>
+      </label>
+      <label class="campo campo-check">
+        <input type="checkbox" id="chkPortada">
+        <span>Solo con portada</span>
+      </label>
+    </div>
+  </section>
+
+  <section class="rejilla-zona" aria-label="Libros">
+    <p class="contador" id="contador"></p>
+    <div class="rejilla" id="rejilla"></div>
+    <p class="vacio" id="vacio" hidden>No hay libros que coincidan con la búsqueda.</p>
+    <div class="mas-zona"><button class="boton boton-contorno" id="btnMas" type="button" hidden>Cargar más libros</button></div>
+  </section>
+</main>
+
+<footer class="pie">
+  <div class="pie-marca">
+    <img src="/assets/img/logo-libros.png" alt="" width="40" height="40">
+    <p>Manantial de Libros<br><span>Biblioteca comunitaria · Refugio Koiné</span></p>
+  </div>
+  <a class="pie-fundacion" href="https://www.fundacionmanantial.org" target="_blank" rel="noopener">
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <g fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M25 76V22"/><path d="M25 22 46 50"/><path d="M54 57 75 22"/><path d="M75 22v54"/>
+      </g>
+    </svg>
+    Fundación Manantial
+  </a>
+  <p class="pie-nota" id="pieNota"></p>
+</footer>
+
+<!-- ------------------------------ ficha de libro ------------------------------ -->
+<dialog class="panel" id="panelDetalle">
+  <div class="panel-cabecera">
+    <p class="panel-etiqueta" id="detEtiqueta"></p>
+    <button class="cerrar" id="btnCerrarDetalle" type="button" aria-label="Cerrar">×</button>
+  </div>
+  <div class="panel-cuerpo" id="detCuerpo"></div>
+</dialog>
+
+<!-- ------------------------------ entrar ------------------------------ -->
+<dialog class="panel panel-pequeno" id="panelAcceso">
+  <div class="panel-cabecera">
+    <p class="panel-etiqueta">Acceso de socios</p>
+    <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+  </div>
+  <form class="panel-cuerpo formulario" id="formAcceso">
+    <p class="ayuda">Consulta libre. Entra con la cuenta de la biblioteca para cambiar estados, editar fichas o subir portadas e información.</p>
+    <label class="campo ancho"><span>Usuario</span><input type="text" id="accesoUsuario" autocomplete="username" placeholder="Usuario de socio" required></label>
+    <label class="campo ancho"><span>Contraseña</span><input type="password" id="accesoClave" autocomplete="current-password" required></label>
+    <p class="error" id="accesoError" role="alert" hidden></p>
+    <div class="formulario-acciones"><button class="boton boton-principal" type="submit">Entrar</button></div>
+  </form>
+</dialog>
+
+<!-- ------------------------------ ajustes y gestión ------------------------------ -->
+<dialog class="panel panel-ajustes" id="panelAjustes">
+  <div class="panel-cabecera">
+    <p class="panel-etiqueta">Ajustes y gestión</p>
+    <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+  </div>
+  <div class="panel-cuerpo formulario">
+    <div>
+      <p class="ayuda" id="ajustesUsuarioTexto"></p>
+      <p class="nota" id="estadoNube"></p>
+      <div class="ajustes-acciones">
+        <button class="boton boton-principal" type="button" id="btnSincronizar">Actualizar desde la nube</button>
+        <a class="boton boton-contorno" href="/api/exportar.xlsx">Descargar Excel (.xlsx)</a>
+        <a class="boton boton-contorno" href="/api/copia.json">Copia del catálogo (JSON)</a>
+      </div>
+    </div>
+
+    <div class="detalle-seccion" id="seccionOrigen" hidden>
+      <h3 id="origenTitulo">Hoja y carpeta conectadas</h3>
+      <p class="nota" id="origenAyuda">Puedes pegar el enlace completo o solo el ID. Antes de guardar se comprueba el acceso y las columnas sin alterar el catálogo actual.</p>
+      <form class="archivo-form" id="formOrigen">
+        <label class="campo ancho" id="campoOrigenDrive" hidden>
+          <span>ID de unidad (Drive)</span>
+          <input type="text" id="origenDriveId" spellcheck="false" autocomplete="off">
+        </label>
+        <div class="campo ancho">
+          <span id="origenSheetLabel">Hoja de Google Sheets (enlace o ID)</span>
+          <div class="ruta-fila">
+            <input type="text" id="origenSheetId" spellcheck="false" autocomplete="off" required>
+            <a class="boton boton-contorno" id="enlaceAbrirHoja" href="#" target="_blank" rel="noopener" hidden>Abrir</a>
+          </div>
+        </div>
+        <div class="campo ancho">
+          <span id="origenFolderLabel">Carpeta de fotos en Google Drive (enlace o ID)</span>
+          <div class="ruta-fila">
+            <input type="text" id="origenFolderId" spellcheck="false" autocomplete="off" required>
+            <a class="boton boton-contorno" id="enlaceAbrirCarpeta" href="#" target="_blank" rel="noopener" hidden>Abrir</a>
+          </div>
+        </div>
+        <label class="campo ancho">
+          <span>Nombre de la pestaña</span>
+          <input type="text" id="origenSheetName" spellcheck="false" autocomplete="off" placeholder="Catalogo">
+        </label>
+        <p class="nota" id="origenEstado" hidden></p>
+        <p class="error" id="origenError" role="alert" hidden></p>
+        <div class="formulario-acciones">
+          <button class="boton boton-principal" type="submit" id="btnGuardarOrigen">Comprobar y guardar enlaces</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="detalle-seccion" id="seccionImportar" hidden>
+      <h3>Importar el catálogo inicial</h3>
+      <p class="nota" id="importarNota">Selecciona el Excel preparado o el listado original con columnas A:K. Solo se permite importar sobre un catálogo vacío para evitar sobrescribir ediciones.</p>
+      <form class="archivo-form" id="formImportar">
+        <label class="campo ancho">
+          <span>Excel .xlsx</span>
+          <input type="file" name="archivo" id="archivoImportar" accept=".xlsx" required>
+        </label>
+        <div class="formulario-acciones">
+          <button class="boton boton-principal" type="submit" id="btnImportarExcel">Importar Excel</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="detalle-seccion">
+      <h3>Subir carpeta de fotos y documentos</h3>
+      <p class="nota">Selecciona hasta 100 archivos y 32 MB por envío. Se conservan los nombres preparados; las asociaciones ambiguas quedan pendientes de revisar.</p>
+      <form class="archivo-form" id="formArchivos">
+        <label class="campo ancho">
+          <span>Fotos y documentos</span>
+          <input type="file" name="archivos" id="archivoLote" accept=".jpg,.jpeg,.png,.webp,.docx,.pdf,.txt,.md" multiple required>
+        </label>
+        <div class="formulario-acciones">
+          <button class="boton boton-contorno" type="submit" id="btnSubirLote">Subir archivos</button>
+        </div>
+      </form>
+      <pre class="informe-subida" id="informeArchivos" hidden></pre>
+    </div>
+
+    <details class="detalle-seccion salud" id="saludCaja">
+      <summary>
+        <h3>Estado del sistema</h3>
+        <span class="nota" id="saludResumen"></span>
+      </summary>
+      <div id="saludLista"></div>
+      <div class="formulario-acciones ajustes-acciones">
+        <button class="boton boton-contorno" type="button" id="btnSaludRefrescar">Actualizar estado</button>
+      </div>
+    </details>
+
+    <div class="detalle-seccion">
+      <h3>Sesión y seguridad</h3>
+      <p class="nota">La copia JSON contiene las fichas y el historial, no las imágenes ni las credenciales. El usuario y la contraseña de socio se configuran en las variables del servidor.</p>
+      <div class="formulario-acciones ajustes-acciones">
+        <button class="boton boton-peligro" type="button" id="btnSalir">Cerrar sesión</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<!-- ------------------------------ libro nuevo ------------------------------ -->
+<dialog class="panel" id="panelNuevo">
+  <div class="panel-cabecera">
+    <p class="panel-etiqueta">Añadir un libro</p>
+    <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+  </div>
+  <form class="panel-cuerpo formulario" id="formNuevo">
+    <div class="formulario-rejilla">
+      <label class="campo ancho"><span>Título *</span><input type="text" id="nuevoTitulo" required></label>
+      <label class="campo"><span>Autor</span><input type="text" id="nuevoAutor"></label>
+      <label class="campo"><span>Editorial</span><input type="text" id="nuevoEditorial"></label>
+      <label class="campo"><span>Categoría</span><input type="text" id="nuevoSignatura" list="listaSignaturas"></label>
+      <label class="campo"><span>Estantería</span><input type="text" id="nuevoEstanteria"></label>
+      <label class="campo"><span>Balda</span><input type="text" id="nuevoBalda"></label>
+      <label class="campo"><span>Estado</span>
+        <select id="nuevoEstado">
+          <option>Disponible</option><option>Prestado</option><option>Donado</option>
+        </select>
+      </label>
+      <label class="campo"><span>Páginas</span><input type="text" id="nuevoPaginas"></label>
+      <label class="campo"><span>Género</span><input type="text" id="nuevoGenero"></label>
+      <label class="campo"><span>Fecha de entrada</span><input type="date" id="nuevoEntrada"></label>
+      <label class="campo" id="campoNuevoSalida" hidden><span>Fecha de salida (donado)</span><input type="date" id="nuevoSalida"></label>
+      <label class="campo ancho"><span>Sinopsis</span><textarea id="nuevoSinopsis" rows="3"></textarea></label>
+      <label class="campo ancho"><span>Observaciones</span><input type="text" id="nuevoObservaciones"></label>
+    </div>
+    <p class="error" id="nuevoError" role="alert" hidden></p>
+    <div class="formulario-acciones"><button class="boton boton-principal" type="submit" id="btnGuardarNuevo">Guardar libro</button></div>
+  </form>
+</dialog>
+
+<!-- ------------------------------ revisión del catálogo ------------------------------ -->
+<dialog class="panel" id="panelRevision">
+  <div class="panel-cabecera">
+    <p class="panel-etiqueta">Revisión del catálogo</p>
+    <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+  </div>
+  <div class="panel-cuerpo">
+    <p class="nota" id="revisionResumen"></p>
+    <div class="revision-grupos" id="revisionGrupos"></div>
+    <div class="revision-filtros">
+      <label class="campo"><span>Buscar en la lista</span>
+        <input type="text" id="revisionBuscar" placeholder="título, autor…" autocomplete="off"></label>
+      <label class="campo"><span>Estado</span>
+        <select id="revisionEstado">
+          <option value="">Todos</option>
+          <option value="Disponible">Disponible</option>
+          <option value="Prestado">Prestado</option>
+          <option value="Donado">Donado</option>
+          <option value="__sin__">Sin estado</option>
+        </select></label>
+      <label class="campo" id="revisionCampoEstanteria"><span>Estantería</span>
+        <select id="revisionEstanteria"><option value="">Todas</option></select></label>
+    </div>
+    <p class="contador" id="revisionContador"></p>
+    <p class="revision-pista" id="revisionPista" hidden></p>
+    <div class="revision-lista" id="revisionLista"></div>
+    <details class="diagnostico" id="diagnosticoCaja" hidden>
+      <summary>Diagnóstico de archivos <b id="diagnosticoTotal"></b></summary>
+      <p class="nota" id="diagnosticoResumen"></p>
+      <div id="diagnosticoLista"></div>
+    </details>
+    <div class="formulario-acciones">
+      <button class="boton boton-contorno" type="button" id="btnRevisionCsv">Descargar lista (CSV)</button>
+      <button class="boton boton-contorno" type="button" id="btnRevisionCerrar">Cerrar</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- ------------------------------ historial de cambios ------------------------------ -->
+<dialog class="panel" id="panelHistorial">
+  <div class="panel-cabecera">
+    <p class="panel-etiqueta">Historial de cambios</p>
+    <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+  </div>
+  <div class="panel-cuerpo">
+    <p class="nota" id="historialResumen"></p>
+    <div class="revision-filtros">
+      <label class="campo"><span>Buscar</span>
+        <input type="search" id="historialBuscar" placeholder="libro, cambio, acción…" autocomplete="off"></label>
+    </div>
+    <div class="historial-lista" id="historialLista"></div>
+  </div>
+</dialog>
+
+<!-- ------------------------------ mapa de estanterías ------------------------------ -->
+<dialog class="panel panel-mapa" id="panelMapa">
+  <div class="panel-cabecera">
+    <p class="panel-etiqueta">Estanterías de la biblioteca</p>
+    <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+  </div>
+  <div class="panel-cuerpo">
+    <p class="nota" id="mapaResumen"></p>
+    <div class="revision-filtros mapa-filtros">
+      <label class="campo"><span>Buscar en el mapa</span>
+        <input type="search" id="mapaBuscar" placeholder="título, autor…" autocomplete="off"></label>
+      <p class="mapa-leyenda">
+        <span><i class="punto punto-disponible"></i>Disponible</span>
+        <span><i class="punto punto-prestado"></i>Prestado</span>
+        <span><i class="punto punto-vacia"></i>Sin estado</span>
+        <span class="mapa-leyenda-nota">Los donados no se muestran</span>
+      </p>
+      <button class="boton boton-contorno boton-pequeno" type="button" id="btnMapaTodo" hidden>Desplegar todo</button>
+    </div>
+    <div class="mapa-estantes" id="mapaEstantes"></div>
+  </div>
+</dialog>
+
+<datalist id="listaSignaturas"></datalist>
+
+<div class="aviso-catalogo" id="avisoCatalogo" hidden>
+  <span class="aviso-catalogo-punto"></span>
+  <span id="avisoCatalogoTexto"></span>
+  <button class="boton boton-claro" id="btnActualizarVista" type="button" hidden>Actualizar</button>
+</div>
+
+<div class="avisos" id="avisos" role="status" aria-live="polite"></div>
+
+<script src="/app.js" defer></script>
 </body>
 </html>
