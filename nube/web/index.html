@@ -131,7 +131,7 @@
     <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
   </div>
   <form class="panel-cuerpo formulario" id="formAcceso">
-    <p class="ayuda">Consulta libre. Entra con la cuenta de la biblioteca para cambiar estados, editar fichas o subir portadas e información.</p>
+    <p class="ayuda">Consulta libre. Entra con tu usuario de socio para cambiar estados, editar fichas o subir portadas e información.</p>
     <label class="campo ancho"><span>Usuario</span><input type="text" id="accesoUsuario" autocomplete="username" placeholder="Usuario de socio" required></label>
     <div class="campo ancho">
       <span>Contraseña</span>
@@ -236,9 +236,66 @@
       </div>
     </details>
 
+    <div class="detalle-seccion" id="seccionUsuarios" hidden>
+      <h3>Socios con acceso</h3>
+      <p class="nota">Solo el administrador puede dar de alta, cambiar la contraseña o eliminar socios. Cada cambio en el catálogo queda registrado con el usuario que lo hizo.</p>
+      <div class="usuarios-lista" id="listaUsuarios"></div>
+      <form class="archivo-form" id="formNuevoUsuario">
+        <div class="formulario-rejilla">
+          <label class="campo">
+            <span>Usuario *</span>
+            <input type="text" id="nuevoSocioUsuario" placeholder="ej. maria" autocomplete="off" spellcheck="false" required>
+          </label>
+          <label class="campo">
+            <span>Nombre (opcional)</span>
+            <input type="text" id="nuevoSocioNombre" placeholder="ej. María López" autocomplete="off">
+          </label>
+          <div class="campo ancho">
+            <span>Contraseña (mín. 8 caracteres) *</span>
+            <div class="clave-fila">
+              <input type="password" id="nuevoSocioClave" autocomplete="new-password" minlength="8" required>
+              <button class="boton boton-contorno boton-clave" type="button" data-ver-clave="nuevoSocioClave" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+            </div>
+          </div>
+        </div>
+        <p class="error" id="usuariosError" role="alert" hidden></p>
+        <div class="formulario-acciones">
+          <button class="boton boton-principal" type="submit" id="btnCrearSocio">Añadir socio</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="detalle-seccion" id="seccionMiClave" hidden>
+      <h3>Cambiar mi contraseña</h3>
+      <p class="nota">Tu nueva contraseña debe tener al menos 8 caracteres. Al guardarla se cerrarán tus otras sesiones abiertas.</p>
+      <form class="archivo-form" id="formMiClave">
+        <div class="formulario-rejilla">
+          <div class="campo">
+            <span>Contraseña actual *</span>
+            <div class="clave-fila">
+              <input type="password" id="miClaveActual" autocomplete="current-password" required>
+              <button class="boton boton-contorno boton-clave" type="button" data-ver-clave="miClaveActual" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+            </div>
+          </div>
+          <div class="campo">
+            <span>Nueva contraseña (mín. 8) *</span>
+            <div class="clave-fila">
+              <input type="password" id="miClaveNueva" autocomplete="new-password" minlength="8" required>
+              <button class="boton boton-contorno boton-clave" type="button" data-ver-clave="miClaveNueva" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+            </div>
+          </div>
+        </div>
+        <p class="nota" id="miClaveEstado" hidden></p>
+        <p class="error" id="miClaveError" role="alert" hidden></p>
+        <div class="formulario-acciones">
+          <button class="boton boton-contorno" type="submit" id="btnGuardarMiClave">Guardar contraseña</button>
+        </div>
+      </form>
+    </div>
+
     <div class="detalle-seccion">
       <h3>Sesión y seguridad</h3>
-      <p class="nota">La copia JSON contiene las fichas y el historial, no las imágenes ni las credenciales. El usuario y la contraseña de socio se configuran en las variables del servidor.</p>
+      <p class="nota">La copia JSON contiene las fichas y el historial, no las imágenes ni las contraseñas. El administrador principal se configura en el servidor y gestiona las cuentas de socios desde Ajustes.</p>
       <div class="formulario-acciones ajustes-acciones">
         <button class="boton boton-peligro" type="button" id="btnSalir">Cerrar sesión</button>
       </div>
@@ -325,7 +382,7 @@
     <p class="nota" id="historialResumen"></p>
     <div class="revision-filtros">
       <label class="campo"><span>Buscar</span>
-        <input type="search" id="historialBuscar" placeholder="libro, cambio, acción…" autocomplete="off"></label>
+        <input type="search" id="historialBuscar" placeholder="libro, cambio, usuario, acción…" autocomplete="off"></label>
     </div>
     <div class="historial-lista" id="historialLista"></div>
   </div>

@@ -14,8 +14,8 @@ class Catalogo {
   serial(work) { const result = this.queue.then(work); this.queue = result.catch(() => {}); return result; }
   save() { this.state.generado = new Date().toISOString(); atomic(this.file, this.state); if (this.onChange) try { this.onChange(this.state.generado); } catch {} }
   publicBooks() { return this.state.libros.map(b => ({ ...b, _revision: revision(b) })); }
-  history(action, before, after) {
-    this.state.historial.unshift({ id: crypto.randomUUID(), fecha: new Date().toISOString(), accion: action, titulo: (after || before)?.titulo, libroId: (after || before)?.id, antes: before, despues: after });
+  history(action, before, after, usuario = '') {
+    this.state.historial.unshift({ id: crypto.randomUUID(), fecha: new Date().toISOString(), accion: action, usuario: String(usuario || ''), titulo: (after || before)?.titulo, libroId: (after || before)?.id, antes: before, despues: after });
     this.state.historial = this.state.historial.slice(0, 400);
   }
   async refresh() {
@@ -129,7 +129,7 @@ class Catalogo {
     });
   }
   get(id) { const b = this.state.libros.find(b => b.id === id); if (!b) throw error('Libro no encontrado.', 404); return b; }
-  async patchInside(id, changes, expected, action = 'ficha') {
+  async patchInside(id, changes, expected, action = 'ficha', usuario = '') {
     const patch = cleanBook(changes, { partial: true });
     if (!Object.keys(patch).length) throw error('No hay campos para guardar.');
     if (!expected) throw error('Falta la versión de la ficha. Recarga antes de guardar.', 428);
@@ -142,24 +142,24 @@ class Catalogo {
     // Do not attribute unrelated edits made directly in the sheet to this action.
     const historyBefore = { ...after };
     for (const key of Object.keys(patch)) historyBefore[key] = before[key];
-    this.history(action, historyBefore, after); this.save(); return { ...after, _revision: revision(after) };
+    this.history(action, historyBefore, after, usuario); this.save(); return { ...after, _revision: revision(after) };
   }
-  patch(id, changes, expected) { return this.serial(() => this.patchInside(id, changes, expected)); }
-  add(changes) {
+  patch(id, changes, expected, usuario = '') { return this.serial(() => this.patchInside(id, changes, expected, 'ficha', usuario)); }
+  add(changes, usuario = '') {
     return this.serial(async () => {
       const book = { ...cleanBook({ estado: 'Disponible', fechaEntrada: new Date().toISOString().slice(0, 10), ...changes }), id: crypto.randomUUID(), fila: 0 };
       if (this.provider.add) await this.provider.add(book);
-      this.state.libros.push(book); this.history('alta', null, book); this.save(); return { ...book, _revision: revision(book) };
+      this.state.libros.push(book); this.history('alta', null, book, usuario); this.save(); return { ...book, _revision: revision(book) };
     });
   }
-  import(buffer) {
+  import(buffer, usuario = '') {
     return this.serial(async () => {
       if (this.provider.listBooks) throw error('Importa el Excel preparado en OneDrive o Google Sheets. La importación directa corresponde a la alternativa independiente.');
       if (this.state.libros.length) throw error('La importación inicial requiere un catálogo vacío. Conserva una copia y usa un volumen nuevo para sustituir un catálogo completo.', 409);
-      const books = await readExcel(buffer); this.state.libros = books; this.history('importacion', null, null); this.save(); return books.length;
+      const books = await readExcel(buffer); this.state.libros = books; this.history('importacion', null, null, usuario); this.save(); return books.length;
     });
   }
-  upload(id, type, buffer, ext, expected) {
+  upload(id, type, buffer, ext, expected, usuario = '') {
     return this.serial(async () => {
       const before = this.get(id);
       if (revision(before) !== expected) throw error('La ficha ha cambiado. Recarga antes de subir el archivo.', 409);
@@ -177,7 +177,7 @@ class Catalogo {
       }
       const prevNames = type === 'info' ? (before.infoArchivo ? [before.infoArchivo] : []) : [...(before[type === 'portada' ? 'portadas' : 'contraportadas'] || [])];
       const file = await this.provider.upload(name, buffer, mime); this.files.push(file);
-      const book = await this.patchInside(id, patch, expected, 'archivo');
+      const book = await this.patchInside(id, patch, expected, 'archivo', usuario);
       await this.trashUnused(prevNames);
       return book;
     });
@@ -204,7 +204,7 @@ class Catalogo {
       } catch { /* non-fatal */ }
     }
   }
-  bulk(files) {
+  bulk(files, usuario = '') {
     return this.serial(async () => {
       const report = { subidos: 0, asociados: 0, avisos: [] };
       for (const file of files) {
@@ -219,12 +219,12 @@ class Catalogo {
         if (byTitle.length !== 1 || match?.[3]) { report.avisos.push(file.name + ': sin asociación inequívoca; asígnalo desde su ficha.'); continue; }
         const b = byTitle[0], field = match[2] === '1' ? 'portadas' : match[2] === '2' ? 'contraportadas' : 'infoArchivo';
         const patch = { [field]: field === 'infoArchivo' ? file.name : [file.name] };
-        await this.patchInside(b.id, patch, revision(b), 'archivo'); report.asociados++;
+        await this.patchInside(b.id, patch, revision(b), 'archivo', usuario); report.asociados++;
       }
       this.save(); return report;
     });
   }
-  undo(id) {
+  undo(id, usuario = '') {
     return this.serial(async () => {
       const item = this.state.historial.find(h => h.id === id);
       if (!item?.antes || !item.despues || item.deshecho) throw error('Este cambio no se puede deshacer.');
@@ -238,12 +238,12 @@ class Catalogo {
         ...(Object.hasOwn(changes, 'infoArchivo') && current.infoArchivo ? [current.infoArchivo] : [])
       ].filter(n => !toRestore.includes(n));
       await this.restoreNeeded(toRestore);
-      const book = await this.patchInside(current.id, changes, revision(current), 'deshacer'); item.deshecho = true; this.save();
+      const book = await this.patchInside(current.id, changes, revision(current), 'deshacer', usuario); item.deshecho = true; this.save();
       await this.trashUnused(toMaybeTrash);
       return book;
     });
   }
-  removeMedia(id, name, expected) {
+  removeMedia(id, name, expected, usuario = '') {
     return this.serial(async () => {
       if (!safeName(name)) throw error('Nombre de archivo no válido.');
       const before = this.get(id);
@@ -254,7 +254,7 @@ class Catalogo {
       if ((before.contraportadas || []).includes(name)) patch.contraportadas = before.contraportadas.filter(n => n !== name);
       if (before.infoArchivo === name) patch.infoArchivo = '';
       if (!Object.keys(patch).length) throw error('Ese archivo no está asociado a esta ficha.', 404);
-      const book = await this.patchInside(id, patch, expected, 'archivo');
+      const book = await this.patchInside(id, patch, expected, 'archivo', usuario);
       await this.trashUnused([name]);
       return book;
     });

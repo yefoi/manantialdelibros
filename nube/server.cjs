@@ -81,15 +81,44 @@ function createApp(env = process.env, deps = {}) {
   const sessionFile = path.join(dataDir, 'sesiones.json');
   let sessionEpoch = readJson(sessionFile, { epoch: crypto.randomBytes(16).toString('hex') }).epoch;
   atomic(sessionFile, { epoch: sessionEpoch });
+  const usersFile = path.join(dataDir, 'usuarios.json');
+  const usersState = readJson(usersFile, { usuarios: [] });
+  if (!Array.isArray(usersState.usuarios)) usersState.usuarios = [];
+  function saveUsers() { atomic(usersFile, usersState); }
+  function cleanUsername(raw) {
+    const u = String(raw || '').trim();
+    if (!/^[a-zA-Z0-9._-]{2,40}$/.test(u)) throw error('El usuario debe tener entre 2 y 40 caracteres (letras, números, punto, guion o guion bajo).');
+    return u;
+  }
+  function hashPass(clave, saltHex) {
+    const salt = saltHex ? Buffer.from(saltHex, 'hex') : crypto.randomBytes(16);
+    const hash = crypto.scryptSync(String(clave || '').slice(0, 1000), salt, 64);
+    return { salt: salt.toString('hex'), hash: hash.toString('hex') };
+  }
+  function findUser(u) {
+    const low = String(u || '').trim().toLowerCase();
+    return usersState.usuarios.find(x => x.usuario.toLowerCase() === low) || null;
+  }
+  function publicUsers() {
+    return [
+      { usuario: username, nombre: 'Administrador principal', rol: 'admin', principal: true },
+      ...usersState.usuarios.map(u => ({ usuario: u.usuario, nombre: u.nombre || '', rol: u.rol || 'socio', creado: u.creado || '', principal: false }))
+    ];
+  }
   function sign(data) { return crypto.createHmac('sha256', env.SESSION_SECRET).update(data).digest('base64url'); }
-  function token() { const s = Buffer.from(JSON.stringify({ user: username, exp: Date.now() + 12 * 3600000, epoch: sessionEpoch })).toString('base64url'); return s + '.' + sign(s); }
-  function logged(req) {
+  function tokenFor(user, rol, epoch) { const s = Buffer.from(JSON.stringify({ user, rol, exp: Date.now() + 12 * 3600000, epoch })).toString('base64url'); return s + '.' + sign(s); }
+  function getSession(req) {
     try {
       const cookie = (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith('manantial='))?.slice(10);
-      if (!cookie) return false; const [s, mac] = cookie.split('.'), expected = sign(s);
-      if (!mac || Buffer.byteLength(mac) !== Buffer.byteLength(expected) || !crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return false;
-      const payload = JSON.parse(Buffer.from(s, 'base64url')); return payload.user === username && payload.exp > Date.now() && payload.epoch === sessionEpoch;
-    } catch { return false; }
+      if (!cookie) return null; const [s, mac] = cookie.split('.'), expected = sign(s);
+      if (!mac || Buffer.byteLength(mac) !== Buffer.byteLength(expected) || !crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return null;
+      const payload = JSON.parse(Buffer.from(s, 'base64url'));
+      if (!(payload.exp > Date.now())) return null;
+      if (payload.user === username && payload.epoch === sessionEpoch) return { usuario: username, nombre: 'Administrador principal', rol: 'admin', principal: true };
+      const u = findUser(payload.user);
+      if (u && u.usuario === payload.user && u.epoch === payload.epoch) return { usuario: u.usuario, nombre: u.nombre || '', rol: u.rol || 'socio', principal: false };
+      return null;
+    } catch { return null; }
   }
   function cookie(value, age) { return 'manantial=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + age + (publicUrl.protocol === 'https:' ? '; Secure' : ''); }
   function send(res, status, body, headers = {}) {
@@ -109,10 +138,13 @@ function createApp(env = process.env, deps = {}) {
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, publicUrl), route = decodeURIComponent(url.pathname), method = req.method;
-      const isLogged = logged(req);
+      const session = getSession(req);
+      const isLogged = !!session;
+      const isAdmin = session?.rol === 'admin';
+      const actor = session ? session.usuario : '';
       if (method === 'GET' && route === '/healthz') return send(res, 200, { ok: true });
       if (method === 'GET' && route === '/readyz') return send(res, !catalog.provider.listBooks || catalog.lastSync || catalog.state.libros.length ? 200 : 503, { listo: !!(!catalog.provider.listBooks || catalog.lastSync || catalog.state.libros.length) });
-      if (method === 'GET' && route === '/api/estado') return send(res, 200, { logueado: isLogged, usuario: isLogged ? username : '', proveedor: catalog.provider.name, independiente: !catalog.provider.listBooks, version: catalog.state.generado, actualizando: catalog.busy, desactualizado: !!catalog.lastError, error: isLogged ? catalog.lastError : catalog.lastError ? 'No se ha podido actualizar el catálogo. Se muestra la última copia disponible.' : '', ultimaSincronizacion: catalog.lastSync });
+      if (method === 'GET' && route === '/api/estado') return send(res, 200, { logueado: isLogged, usuario: actor, nombre: session?.nombre || '', rol: session?.rol || '', esAdmin: isAdmin, principal: !!session?.principal, proveedor: catalog.provider.name, independiente: !catalog.provider.listBooks, version: catalog.state.generado, actualizando: catalog.busy, desactualizado: !!catalog.lastError, error: isLogged ? catalog.lastError : catalog.lastError ? 'No se ha podido actualizar el catálogo. Se muestra la última copia disponible.' : '', ultimaSincronizacion: catalog.lastSync });
       if (method === 'GET' && route === '/api/libros') return send(res, 200, { libros: catalog.publicBooks(), generado: catalog.state.generado });
       if (method === 'GET' && route === '/api/eventos') {
         if (sseClients.size >= 200) throw error('Demasiadas conexiones en vivo abiertas.', 503);
@@ -145,16 +177,94 @@ function createApp(env = process.env, deps = {}) {
         if (attempt.count >= 10 || (!previous && attempts.size >= 10000)) throw error('Demasiados intentos. Espera 15 minutos.', 429);
         const values = await json(req); attempt.count++; attempts.set(ip, attempt);
         if (attempts.size > 10000) for (const [k, v] of attempts) if (v.until < Date.now()) attempts.delete(k);
-        const hash = crypto.scryptSync(String(values.clave || '').slice(0, 1000), passwordSalt, 64);
-        if (values.usuario !== username || !crypto.timingSafeEqual(hash, passwordHash)) throw error('Usuario o contraseña incorrectos.', 401);
-        attempts.delete(ip); return send(res, 200, { ok: true }, { 'Set-Cookie': cookie(token(), 12 * 3600) });
+        const inputUser = String(values.usuario || '').trim();
+        const inputPass = String(values.clave || '').slice(0, 1000);
+        if (inputUser === username) {
+          const hash = crypto.scryptSync(inputPass, passwordSalt, 64);
+          if (!crypto.timingSafeEqual(hash, passwordHash)) throw error('Usuario o contraseña incorrectos.', 401);
+          attempts.delete(ip); return send(res, 200, { ok: true, usuario: username, rol: 'admin' }, { 'Set-Cookie': cookie(tokenFor(username, 'admin', sessionEpoch), 12 * 3600) });
+        }
+        const u = findUser(inputUser);
+        if (u) {
+          const computed = Buffer.from(hashPass(inputPass, u.salt).hash, 'hex');
+          const stored = Buffer.from(u.hash, 'hex');
+          if (computed.length === stored.length && crypto.timingSafeEqual(computed, stored)) {
+            attempts.delete(ip); return send(res, 200, { ok: true, usuario: u.usuario, rol: u.rol || 'socio' }, { 'Set-Cookie': cookie(tokenFor(u.usuario, u.rol || 'socio', u.epoch), 12 * 3600) });
+          }
+        } else {
+          // Constant-work fallback so timing does not distinguish unknown usernames.
+          crypto.scryptSync(inputPass, passwordSalt, 64);
+        }
+        throw error('Usuario o contraseña incorrectos.', 401);
       }
-      if (method === 'POST' && route === '/api/logout') { sessionEpoch = crypto.randomBytes(16).toString('hex'); atomic(sessionFile, { epoch: sessionEpoch }); return send(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) }); }
+      if (method === 'POST' && route === '/api/logout') {
+        if (session?.principal) { sessionEpoch = crypto.randomBytes(16).toString('hex'); atomic(sessionFile, { epoch: sessionEpoch }); }
+        else if (session) { const u = findUser(session.usuario); if (u) { u.epoch = crypto.randomBytes(16).toString('hex'); saveUsers(); } }
+        return send(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
+      }
       if (route.startsWith('/api/')) {
         if (!isLogged) throw error('Entra como socio.', 401);
+        if (method === 'POST' && route === '/api/mi-clave') {
+          if (session.principal) throw error('La contraseña del administrador principal se cambia en la configuración del servidor (.env).');
+          const input = await json(req);
+          const u = findUser(session.usuario);
+          if (!u) throw error('Usuario no encontrado.', 404);
+          const actual = Buffer.from(hashPass(String(input.actual || '').slice(0, 1000), u.salt).hash, 'hex');
+          const stored = Buffer.from(u.hash, 'hex');
+          if (actual.length !== stored.length || !crypto.timingSafeEqual(actual, stored)) throw error('La contraseña actual no es correcta.', 401);
+          const nueva = String(input.nueva || '');
+          if (nueva.length < 8) throw error('La nueva contraseña debe tener al menos 8 caracteres.');
+          const h = hashPass(nueva);
+          u.salt = h.salt; u.hash = h.hash; u.epoch = crypto.randomBytes(16).toString('hex');
+          saveUsers();
+          return send(res, 200, { ok: true }, { 'Set-Cookie': cookie(tokenFor(u.usuario, u.rol || 'socio', u.epoch), 12 * 3600) });
+        }
+        if (method === 'GET' && route === '/api/usuarios') {
+          if (!isAdmin) throw error('Solo el administrador puede gestionar usuarios.', 403);
+          return send(res, 200, { usuarios: publicUsers() });
+        }
+        if (method === 'POST' && route === '/api/usuarios') {
+          if (!isAdmin) throw error('Solo el administrador puede crear socios.', 403);
+          const input = await json(req);
+          const uName = cleanUsername(input.usuario);
+          if (uName.toLowerCase() === username.toLowerCase() || findUser(uName)) throw error('Ya existe un usuario con ese nombre.', 409);
+          const clave = String(input.clave || '');
+          if (clave.length < 8) throw error('La contraseña del socio debe tener al menos 8 caracteres.');
+          const nombre = String(input.nombre || '').trim().slice(0, 80);
+          const h = hashPass(clave);
+          usersState.usuarios.push({ usuario: uName, nombre, rol: 'socio', salt: h.salt, hash: h.hash, epoch: crypto.randomBytes(16).toString('hex'), creado: new Date().toISOString() });
+          saveUsers();
+          return send(res, 201, { usuarios: publicUsers() });
+        }
+        const userMatch = route.match(/^\/api\/usuarios\/([a-zA-Z0-9._-]{2,40})$/);
+        if (userMatch && method === 'PATCH') {
+          if (!isAdmin) throw error('Solo el administrador puede editar socios.', 403);
+          const u = findUser(userMatch[1]);
+          if (!u) throw error('Socio no encontrado.', 404);
+          const input = await json(req);
+          if (Object.hasOwn(input, 'nombre')) u.nombre = String(input.nombre || '').trim().slice(0, 80);
+          if (input.clave !== undefined && String(input.clave) !== '') {
+            const clave = String(input.clave);
+            if (clave.length < 8) throw error('La contraseña debe tener al menos 8 caracteres.');
+            const h = hashPass(clave);
+            u.salt = h.salt; u.hash = h.hash; u.epoch = crypto.randomBytes(16).toString('hex');
+          }
+          saveUsers();
+          return send(res, 200, { usuarios: publicUsers() });
+        }
+        if (userMatch && method === 'DELETE') {
+          if (!isAdmin) throw error('Solo el administrador puede eliminar socios.', 403);
+          if (userMatch[1].toLowerCase() === username.toLowerCase()) throw error('No se puede eliminar la cuenta del administrador principal.');
+          const idx = usersState.usuarios.findIndex(x => x.usuario.toLowerCase() === userMatch[1].toLowerCase());
+          if (idx < 0) throw error('Socio no encontrado.', 404);
+          usersState.usuarios.splice(idx, 1);
+          saveUsers();
+          return send(res, 200, { usuarios: publicUsers() });
+        }
         if (method === 'POST' && route === '/api/sync') { await catalog.sync(); return send(res, 200, { ok: true }); }
-        if (method === 'GET' && route === '/api/origen') return send(res, 200, currentOrigen());
+        if (method === 'GET' && route === '/api/origen') return send(res, 200, { ...currentOrigen(), editable: currentOrigen().editable && isAdmin });
         if (method === 'POST' && route === '/api/origen') {
+          if (!isAdmin) throw error('Solo el administrador puede cambiar los enlaces de la nube.', 403);
           if (!['google', 'microsoft'].includes(providerKey)) throw error('El modo independiente no usa enlaces externos.');
           const input = await json(req);
           const candidateEnv = { ...effectiveEnv };
@@ -182,28 +292,28 @@ function createApp(env = process.env, deps = {}) {
           const result = await catalog.switchProvider(nextProvider, sourceKey(candidateEnv));
           Object.assign(effectiveEnv, candidateEnv);
           atomic(origenFile, saved);
-          return send(res, 200, { ok: true, ...result, origen: currentOrigen() });
+          return send(res, 200, { ok: true, ...result, origen: { ...currentOrigen(), editable: true } });
         }
         if (method === 'GET' && route === '/api/novedades') return send(res, 200, catalog.novedades());
         if (method === 'GET' && route === '/api/diagnostico') return send(res, 200, catalog.diagnostico());
         if (method === 'GET' && route === '/api/salud') return send(res, 200, catalog.salud(startedAt));
         if (method === 'GET' && route === '/api/historial') return send(res, 200, { cambios: catalog.state.historial });
-        if (method === 'POST' && route === '/api/historial/deshacer') { const input = await json(req); return send(res, 200, { libro: await catalog.undo(input.id) }); }
+        if (method === 'POST' && route === '/api/historial/deshacer') { const input = await json(req); return send(res, 200, { libro: await catalog.undo(input.id, actor) }); }
         if (method === 'GET' && route === '/api/exportar.xlsx') return send(res, 200, await writeExcel(catalog.state.libros), { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="manantial-nube.xlsx"' });
         if (method === 'GET' && route === '/api/copia.json') return send(res, 200, Buffer.from(JSON.stringify(catalog.state, null, 2)), { 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="catalogo-nube-copia.json"' });
-        if (method === 'POST' && route === '/api/importar') { const form = await multipart(req); const file = form.get('archivo'); if (!file || typeof file.arrayBuffer !== 'function') throw error('Selecciona un Excel .xlsx.'); return send(res, 200, { total: await catalog.import(Buffer.from(await file.arrayBuffer())) }); }
-        if (method === 'POST' && route === '/api/archivos') { const form = await multipart(req); const files = form.getAll('archivos'); if (!files.length || files.length > 100) throw error('Selecciona entre 1 y 100 archivos por envío.'); const items = []; for (const f of files) { if (!f.name || !safeName(f.name)) throw error('Archivo no válido.'); items.push({ name: f.name, buffer: Buffer.from(await f.arrayBuffer()) }); } return send(res, 200, await catalog.bulk(items)); }
-        if (method === 'POST' && route === '/api/libros') return send(res, 201, { libro: await catalog.add(await json(req)) });
+        if (method === 'POST' && route === '/api/importar') { const form = await multipart(req); const file = form.get('archivo'); if (!file || typeof file.arrayBuffer !== 'function') throw error('Selecciona un Excel .xlsx.'); return send(res, 200, { total: await catalog.import(Buffer.from(await file.arrayBuffer()), actor) }); }
+        if (method === 'POST' && route === '/api/archivos') { const form = await multipart(req); const files = form.getAll('archivos'); if (!files.length || files.length > 100) throw error('Selecciona entre 1 y 100 archivos por envío.'); const items = []; for (const f of files) { if (!f.name || !safeName(f.name)) throw error('Archivo no válido.'); items.push({ name: f.name, buffer: Buffer.from(await f.arrayBuffer()) }); } return send(res, 200, await catalog.bulk(items, actor)); }
+        if (method === 'POST' && route === '/api/libros') return send(res, 201, { libro: await catalog.add(await json(req), actor) });
         const match = route.match(/^\/api\/libros\/([a-zA-Z0-9_-]{1,80})(\/media)?$/);
-        if (match && method === 'PATCH' && !match[2]) return send(res, 200, { libro: await catalog.patch(match[1], await json(req), req.headers['if-match']) });
+        if (match && method === 'PATCH' && !match[2]) return send(res, 200, { libro: await catalog.patch(match[1], await json(req), req.headers['if-match'], actor) });
         if (match && method === 'POST' && match[2]) {
           const form = await multipart(req), file = form.get('archivo');
           if (!file?.name || typeof file.arrayBuffer !== 'function') throw error('Selecciona un archivo.');
-          return send(res, 200, { libro: await catalog.upload(match[1], form.get('tipo'), Buffer.from(await file.arrayBuffer()), path.extname(file.name).toLowerCase(), req.headers['if-match']) });
+          return send(res, 200, { libro: await catalog.upload(match[1], form.get('tipo'), Buffer.from(await file.arrayBuffer()), path.extname(file.name).toLowerCase(), req.headers['if-match'], actor) });
         }
         if (match && method === 'DELETE' && match[2]) {
           const archivo = url.searchParams.get('archivo') || '';
-          return send(res, 200, { libro: await catalog.removeMedia(match[1], archivo, req.headers['if-match']) });
+          return send(res, 200, { libro: await catalog.removeMedia(match[1], archivo, req.headers['if-match'], actor) });
         }
         throw error('Ruta no encontrada.', 404);
       }

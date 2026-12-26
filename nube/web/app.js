@@ -368,17 +368,54 @@
 
   function pintarAjustes() {
     const s = estado.sesion;
-    $('#ajustesUsuarioTexto').textContent = 'Sesión iniciada como «' + (s.usuario || 'socio') + '».';
+    const etiquetaRol = s.esAdmin ? 'administrador' : 'socio';
+    const nombreExtra = s.nombre && !s.principal ? ' · ' + s.nombre : '';
+    $('#ajustesUsuarioTexto').textContent = 'Sesión iniciada como «' + (s.usuario || 'socio') + '»' + nombreExtra + ' (' + etiquetaRol + ').';
     $('#estadoNube').textContent = (s.proveedor || 'Nube') + ' · ' +
       (s.ultimaSincronizacion ? 'Última comprobación: ' + fechaHora(s.ultimaSincronizacion) : 'Sin comprobación previa.') +
       (s.error ? ' · ' + s.error : '');
     $('#seccionImportar').hidden = !s.independiente;
+    $('#seccionUsuarios').hidden = !s.esAdmin;
+    $('#seccionMiClave').hidden = !(s.logueado && !s.principal);
     const tieneLibros = estado.libros.length > 0;
     $('#btnImportarExcel').disabled = tieneLibros;
     $('#archivoImportar').disabled = tieneLibros;
     $('#importarNota').textContent = tieneLibros
       ? 'El catálogo ya tiene ' + estado.libros.length.toLocaleString('es-ES') + ' libros. La importación inicial solo se habilita con el catálogo vacío para proteger las ediciones.'
       : 'Selecciona el Excel preparado (manantial-nube.xlsx) o el listado original con columnas A:K.';
+  }
+
+  function pintarUsuarios(lista) {
+    const caja = $('#listaUsuarios');
+    if (!caja) return;
+    const usuarios = Array.isArray(lista) ? lista : [];
+    caja.innerHTML = usuarios.length ? usuarios.map((u) => {
+      const esAdmin = u.rol === 'admin';
+      const sub = [u.nombre, u.creado ? 'alta ' + fechaHora(u.creado) : ''].filter(Boolean).join(' · ');
+      return '<div class="usuario-fila">' +
+        '<div class="usuario-info">' +
+          '<div class="usuario-cabecera">' +
+            '<span class="usuario-nombre">' + escap(u.usuario) + '</span>' +
+            '<span class="insignia-rol' + (esAdmin ? ' insignia-rol-admin' : '') + '">' + (esAdmin ? 'Administrador' : 'Socio') + '</span>' +
+          '</div>' +
+          (sub ? '<p class="usuario-sub">' + escap(sub) + '</p>' : '') +
+        '</div>' +
+        (u.principal ? '' : '<div class="usuario-acciones">' +
+          '<button class="boton boton-contorno boton-pequeno" type="button" data-clave-usuario="' + escap(u.usuario) + '">Cambiar clave</button>' +
+          '<button class="boton boton-peligro boton-pequeno" type="button" data-borrar-usuario="' + escap(u.usuario) + '">Eliminar</button>' +
+        '</div>') +
+      '</div>';
+    }).join('') : '<p class="revision-vacio">Todavía no hay socios dados de alta.</p>';
+  }
+
+  async function cargarUsuarios() {
+    if (!estado.sesion.esAdmin) return;
+    try {
+      const data = await api('/api/usuarios');
+      pintarUsuarios(data.usuarios);
+    } catch (e) {
+      $('#listaUsuarios').innerHTML = '<p class="revision-vacio">' + escap(e.message) + '</p>';
+    }
   }
 
   let origenActual = null;
@@ -413,12 +450,30 @@
     catch (e) { $('#seccionOrigen').hidden = true; }
   }
 
+  function resetClavesAjustes() {
+    ['nuevoSocioClave', 'miClaveActual', 'miClaveNueva'].forEach((id) => {
+      const inp = $('#' + id);
+      const btn = $('[data-ver-clave="' + id + '"]');
+      if (inp) inp.type = 'password';
+      if (btn) {
+        btn.textContent = 'Mostrar';
+        btn.setAttribute('aria-pressed', 'false');
+        btn.setAttribute('aria-label', 'Mostrar contraseña');
+      }
+    });
+  }
+
   function abrirAjustes() {
     pintarAjustes();
     $('#origenEstado').hidden = true;
     $('#origenError').hidden = true;
+    $('#usuariosError').hidden = true;
+    $('#miClaveError').hidden = true;
+    $('#miClaveEstado').hidden = true;
+    resetClavesAjustes();
     $('#panelAjustes').showModal();
     cargarOrigen();
+    if (estado.sesion.esAdmin) cargarUsuarios();
     cargarSalud();
   }
 
@@ -715,7 +770,7 @@
   function historialEntrada(e) {
     const puede = e.accion !== 'deshacer' && e.antes && e.despues && !e.deshecho;
     const detalle = resumenCambio(e);
-    const meta = fechaHora(e.fecha) + (e.deshecho ? ' · deshecho' : '');
+    const meta = [fechaHora(e.fecha), e.usuario, e.deshecho ? 'deshecho' : ''].filter(Boolean).join(' · ');
     const accionEtiqueta = (e.accion === 'ficha' && e.antes && e.despues &&
       Object.keys(NOMBRE_CAMPO).filter((k) => JSON.stringify(e.antes[k] ?? '') !== JSON.stringify(e.despues[k] ?? '')).join(',') === 'estado')
       ? 'Estado'
@@ -737,7 +792,7 @@
     const total = (h.cambios || []).length;
     const filtro = norm($('#historialBuscar').value);
     const lista = (h.cambios || []).filter((e) => !filtro ||
-      norm([e.titulo, resumenCambio(e), e.accion].join(' ')).includes(filtro));
+      norm([e.titulo, resumenCambio(e), e.usuario, e.accion].join(' ')).includes(filtro));
     $('#historialResumen').textContent = total
       ? (filtro
         ? lista.length.toLocaleString('es-ES') + ' coincidencias de ' + total.toLocaleString('es-ES') + ' cambios registrados.'
@@ -1206,9 +1261,123 @@
 
     $('#btnSaludRefrescar').addEventListener('click', cargarSalud);
 
+    $$('[data-ver-clave]').forEach((btn) => btn.addEventListener('click', () => {
+      const inp = $('#' + btn.dataset.verClave);
+      if (!inp) return;
+      const mostrar = inp.type === 'password';
+      inp.type = mostrar ? 'text' : 'password';
+      btn.textContent = mostrar ? 'Ocultar' : 'Mostrar';
+      btn.setAttribute('aria-pressed', mostrar ? 'true' : 'false');
+      btn.setAttribute('aria-label', mostrar ? 'Ocultar contraseña' : 'Mostrar contraseña');
+      inp.focus();
+    }));
+
+    $('#panelAjustes').addEventListener('close', () => {
+      $('#formNuevoUsuario').reset();
+      $('#formMiClave').reset();
+      resetClavesAjustes();
+    });
+
+    $('#formNuevoUsuario').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = $('#usuariosError');
+      const boton = $('#btnCrearSocio');
+      err.hidden = true;
+      boton.disabled = true;
+      try {
+        const data = await api('/api/usuarios', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            usuario: $('#nuevoSocioUsuario').value.trim(),
+            nombre: $('#nuevoSocioNombre').value.trim(),
+            clave: $('#nuevoSocioClave').value
+          })
+        });
+        pintarUsuarios(data.usuarios);
+        e.target.reset();
+        resetClavesAjustes();
+        toast('Socio añadido');
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+      } finally {
+        boton.disabled = false;
+      }
+    });
+
+    $('#listaUsuarios').addEventListener('click', async (e) => {
+      const btnClave = e.target.closest('[data-clave-usuario]');
+      if (btnClave) {
+        const u = btnClave.dataset.claveUsuario;
+        const nueva = prompt('Nueva contraseña para «' + u + '» (mínimo 8 caracteres):');
+        if (nueva === null) return;
+        if (nueva.length < 8) { toast('La contraseña debe tener al menos 8 caracteres.', true); return; }
+        btnClave.disabled = true;
+        try {
+          const data = await api('/api/usuarios/' + encodeURIComponent(u), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clave: nueva })
+          });
+          pintarUsuarios(data.usuarios);
+          toast('Contraseña actualizada para ' + u);
+        } catch (ex) {
+          toast(ex.message, true);
+          btnClave.disabled = false;
+        }
+        return;
+      }
+      const btnBorrar = e.target.closest('[data-borrar-usuario]');
+      if (btnBorrar) {
+        const u = btnBorrar.dataset.borrarUsuario;
+        if (!confirm('¿Eliminar el acceso del socio «' + u + '»? Se cerrará su sesión de inmediato.')) return;
+        btnBorrar.disabled = true;
+        try {
+          const data = await api('/api/usuarios/' + encodeURIComponent(u), { method: 'DELETE' });
+          pintarUsuarios(data.usuarios);
+          toast('Socio eliminado');
+        } catch (ex) {
+          toast(ex.message, true);
+          btnBorrar.disabled = false;
+        }
+      }
+    });
+
+    $('#formMiClave').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = $('#miClaveError');
+      const est = $('#miClaveEstado');
+      const boton = $('#btnGuardarMiClave');
+      err.hidden = true;
+      est.hidden = true;
+      boton.disabled = true;
+      try {
+        await api('/api/mi-clave', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            actual: $('#miClaveActual').value,
+            nueva: $('#miClaveNueva').value
+          })
+        });
+        e.target.reset();
+        resetClavesAjustes();
+        est.textContent = '✓ Contraseña actualizada.';
+        est.hidden = false;
+        toast('Contraseña actualizada');
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+      } finally {
+        boton.disabled = false;
+      }
+    });
+
     $('#btnSalir').addEventListener('click', async () => {
       try {
         await api('/api/logout', { method: 'POST' });
+        $('#listaUsuarios').innerHTML = '';
         $('#panelAjustes').close();
         await cargarSesion();
         if (estado.detalleId) pintarDetalle();
