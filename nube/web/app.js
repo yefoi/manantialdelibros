@@ -973,12 +973,15 @@
       const quitar = e.target.closest('[data-quitar]');
       if (quitar) {
         e.preventDefault(); e.stopPropagation();
-        if (!confirm('¿Quitar la imagen «' + quitar.dataset.quitar + '» de esta ficha? Podrás deshacerlo desde el Historial.')) return;
+        const avisoPapelera = estado.sesion.independiente
+          ? '¿Eliminar la imagen «' + quitar.dataset.quitar + '»? Se moverá a la papelera del servidor (podrás recuperarla desde el Historial con Deshacer). ¿Estás seguro?'
+          : '¿Eliminar la imagen «' + quitar.dataset.quitar + '»? Se quitará de la ficha y se enviará a la papelera de ' + (estado.sesion.proveedor || 'la nube') + ' (podrás recuperarla desde el Historial con Deshacer). ¿Estás seguro?';
+        if (!confirm(avisoPapelera)) return;
         try {
           await quitarMedia(l.id, quitar.dataset.quitar);
           estado.imagenActiva = 0;
           pintarDetalle(); pintar(false); pintarPortadaDatos();
-          toast('Imagen quitada');
+          toast('Imagen enviada a la papelera');
         } catch (err) { toast(err.message, true); }
         return;
       }
