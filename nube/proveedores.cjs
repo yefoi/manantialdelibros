@@ -166,18 +166,51 @@ class Google {
     const uploaded = await this.call('https://www.googleapis.com/upload/drive/v3/files/' + enc(meta.id) + '?uploadType=media&fields=id,name,size,md5Checksum,modifiedTime', { method: 'PATCH', body: buffer, headers: { 'Content-Type': mime } });
     return { id: uploaded.id, name: uploaded.name, size: Number(uploaded.size), tag: uploaded.md5Checksum || uploaded.modifiedTime };
   }
+  async trashFolderId(createIfMissing = false) {
+    if (this._trashFolderId) return this._trashFolderId;
+    const q = "'" + this.env.GOOGLE_FOLDER_ID.replace(/'/g, "\\'") + "' in parents and trashed = false and mimeType = 'application/vnd.google-apps.folder' and name = '_papelera'";
+    const page = await this.call(DRIVE + '/files?' + new URLSearchParams({ q, fields: 'files(id,name)', pageSize: '5' }));
+    const hit = (page.files || [])[0];
+    if (hit) { this._trashFolderId = hit.id; return hit.id; }
+    if (!createIfMissing) return null;
+    const created = await this.call(DRIVE + '/files?fields=id', {
+      method: 'POST',
+      body: { name: '_papelera', mimeType: 'application/vnd.google-apps.folder', parents: [this.env.GOOGLE_FOLDER_ID] }
+    });
+    this._trashFolderId = created.id;
+    return created.id;
+  }
   async trash(file) {
     if (!file?.id) return;
-    await this.call(DRIVE + '/files/' + enc(file.id) + '?fields=id,trashed', { method: 'PATCH', body: { trashed: true } });
+    try {
+      await this.call(DRIVE + '/files/' + enc(file.id) + '?fields=id,trashed', { method: 'PATCH', body: { trashed: true } });
+    } catch {
+      // In shared folders owned by another Google account, Editors cannot trash owner files,
+      // so fall back to moving the file into a sibling/child "_papelera" folder.
+      const trashId = await this.trashFolderId(true);
+      const qs = new URLSearchParams({ addParents: trashId, removeParents: this.env.GOOGLE_FOLDER_ID, fields: 'id,parents' });
+      await this.call(DRIVE + '/files/' + enc(file.id) + '?' + qs, { method: 'PATCH', body: {} });
+    }
   }
   async restore(name) {
-    const q = "'" + this.env.GOOGLE_FOLDER_ID.replace(/'/g, "\\'") + "' in parents and trashed = true and name = '" + String(name).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
+    const safeEsc = String(name).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const q = "'" + this.env.GOOGLE_FOLDER_ID.replace(/'/g, "\\'") + "' in parents and trashed = true and name = '" + safeEsc + "'";
     const qs = new URLSearchParams({ q, fields: 'files(id,name,size,modifiedTime,md5Checksum)', pageSize: '5', orderBy: 'modifiedTime desc' });
     const page = await this.call(DRIVE + '/files?' + qs);
     const hit = (page.files || [])[0];
-    if (!hit) return null;
-    const restored = await this.call(DRIVE + '/files/' + enc(hit.id) + '?fields=id,name,size,md5Checksum,modifiedTime', { method: 'PATCH', body: { trashed: false } });
-    return { id: restored.id, name: restored.name, size: Number(restored.size || 0), tag: restored.md5Checksum || restored.modifiedTime };
+    if (hit) {
+      const restored = await this.call(DRIVE + '/files/' + enc(hit.id) + '?fields=id,name,size,md5Checksum,modifiedTime', { method: 'PATCH', body: { trashed: false } });
+      return { id: restored.id, name: restored.name, size: Number(restored.size || 0), tag: restored.md5Checksum || restored.modifiedTime };
+    }
+    const trashId = await this.trashFolderId(false);
+    if (!trashId) return null;
+    const q2 = "'" + trashId.replace(/'/g, "\\'") + "' in parents and trashed = false and name = '" + safeEsc + "'";
+    const page2 = await this.call(DRIVE + '/files?' + new URLSearchParams({ q: q2, fields: 'files(id,name,size,modifiedTime,md5Checksum)', pageSize: '5', orderBy: 'modifiedTime desc' }));
+    const hit2 = (page2.files || [])[0];
+    if (!hit2) return null;
+    const moveQs = new URLSearchParams({ addParents: this.env.GOOGLE_FOLDER_ID, removeParents: trashId, fields: 'id,name,size,md5Checksum,modifiedTime' });
+    const moved = await this.call(DRIVE + '/files/' + enc(hit2.id) + '?' + moveQs, { method: 'PATCH', body: {} });
+    return { id: moved.id, name: moved.name, size: Number(moved.size || 0), tag: moved.md5Checksum || moved.modifiedTime };
   }
 }
 class Independiente {

@@ -52,3 +52,20 @@ test('Google envía fotos retiradas a la papelera de Drive y las restaura al des
   const restored=await provider.restore('portada.jpg');
   assert.equal(restored.id,'id-vieja');assert.equal(calls[2].o.method,'PATCH');assert.deepEqual(JSON.parse(calls[2].o.body),{trashed:false});
 });
+test('Google usa subcarpeta _papelera como respaldo en carpetas compartidas de otro dueño y restaura al deshacer',async()=>{
+  const calls=[];
+  const provider=new Google({GOOGLE_SHEET_ID:'s',GOOGLE_FOLDER_ID:'carpeta-compartida'},'.',{client:{getAccessToken:async()=>({token:'test-token'})},fetcher:async(url,o)=>{
+    calls.push({url,o});
+    if(o.method==='PATCH'&&o.body&&JSON.parse(o.body).trashed===true)return new Response(JSON.stringify({error:{message:'insufficientFilePermissions'}}),{status:403,headers:{'Content-Type':'application/json'}});
+    if(url.includes('_papelera')&&o.method==='GET')return response({files:[]});
+    if(o.method==='POST'&&url.includes('/drive/v3/files'))return response({id:'id-subpapelera'});
+    if(url.includes('trashed+%3D+true'))return response({files:[]});
+    if(url.includes('id-subpapelera')&&o.method==='GET')return response({files:[{id:'id-ajena',name:'ajena.jpg',size:'200',md5Checksum:'xyz'}]});
+    return response({id:'id-ajena',name:'ajena.jpg',size:'200',md5Checksum:'xyz'});
+  }});
+  await provider.trash({id:'id-ajena',name:'ajena.jpg'});
+  assert.ok(calls.some(c=>c.o.method==='PATCH'&&c.url.includes('addParents=id-subpapelera')&&c.url.includes('removeParents=carpeta-compartida')));
+  const restored=await provider.restore('ajena.jpg');
+  assert.equal(restored.id,'id-ajena');
+  assert.ok(calls.some(c=>c.o.method==='PATCH'&&c.url.includes('addParents=carpeta-compartida')&&c.url.includes('removeParents=id-subpapelera')));
+});
