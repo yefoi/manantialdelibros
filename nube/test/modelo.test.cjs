@@ -8,6 +8,9 @@ test('El Excel preparado conserva IDs, estantería cero, fechas y asociaciones',
   const book = sample(), buffer = await writeExcel([book]), loaded = await readExcel(buffer);
   assert.equal(loaded[0].id, 'r2'); assert.equal(loaded[0].estanteria, '0'); assert.equal(loaded[0].fechaEntrada, '2026-11-17'); assert.deepEqual(loaded[0].portadas, ['río 01.jpg']); assert.equal(revision(loaded[0]), revision(book));
   const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buffer); assert.ok(wb.getWorksheet('Catalogo').getTable('Catalogo')); assert.equal(wb.getWorksheet('Catalogo').getCell('L1').value, 'ID_WEB');
+  assert.equal(wb.getWorksheet('Catalogo').getCell('A2').value, 'El'); assert.equal(wb.getWorksheet('Catalogo').getCell('B2').value, 'río');
+  assert.ok(wb.getWorksheet('Listas')); assert.equal(wb.getWorksheet('Listas').getCell('B2').value, 'Disponible');
+  assert.equal(wb.getWorksheet('Catalogo').getCell('E2').dataValidation?.errorStyle, 'warning');
 });
 test('Importa el esquema original A:K y asigna identificadores únicos', async () => {
   const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Original'); ws.addRow(HEADERS.slice(0, 11));

@@ -88,7 +88,7 @@ class Microsoft {
     // null leaves each untouched cell unchanged in the Excel API.
     const values = FIELDS.map(f => Object.hasOwn(patch, f) ? bookToRow({ ...current, ...patch })[FIELDS.indexOf(f)] : null);
     // Split a leading article into the existing A/B convention when changing a title.
-    if (Object.hasOwn(patch, 'titulo')) values[0] = '';
+    if (Object.hasOwn(patch, 'titulo')) values[0] = bookToRow({ ...current, ...patch })[0];
     for (let i = 0; i < values.length; i++) if (typeof values[i] === 'string' && /^[=+@]/.test(values[i])) values[i] = "'" + values[i];
     const escaped = this.env.MS_SHEET_NAME || 'Catalogo';
     await this.call(this.workbook + '/worksheets/' + enc(escaped) + "/range(address='A" + current.fila + ':S' + current.fila + "')", { method: 'PATCH', body: { values: [values] } });
