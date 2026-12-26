@@ -98,20 +98,19 @@ async function writeExcel(books) {
   const ws = wb.addWorksheet('Catalogo', { views: [{ state: 'frozen', ySplit: 1 }] });
   ws.addTable({ name: 'Catalogo', ref: 'A1', headerRow: true, style: { theme: 'TableStyleMedium2', showRowStripes: true }, columns: HEADERS.map(name => ({ name, filterButton: true })), rows: books.map(bookToRow) });
   ws.columns.forEach((c, i) => { c.width = [1, 13].includes(i) ? 50 : i === 0 ? 12 : 22; });
-  ws.getColumn(12).hidden = true;
+  for (let col = 12; col <= 19; col++) ws.getColumn(col).hidden = true;
   const listas = wb.addWorksheet('Listas');
-  listas.addRow(['SIGNATURAS', 'ESTADOS', 'GENEROS']);
-  const signaturas = [...new Set(books.map(b => text(b.signatura)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  listas.addRow(['SIGNATURAS', 'ESTADOS']);
+  const baseSignaturas = ['Autoayuda', 'Biografía', 'Ensayo', 'No Ficción', 'Novela', 'Otros', 'Poesía', 'Relato', 'Teatro'];
+  const signaturas = [...new Set([...baseSignaturas, ...books.map(b => text(b.signatura)).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'es'));
   const estados = ESTADOS.filter(Boolean);
-  const generos = [...new Set(books.map(b => text(b.genero)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
-  const maxList = Math.max(signaturas.length, estados.length, generos.length);
-  for (let i = 0; i < maxList; i++) listas.addRow([signaturas[i] || '', estados[i] || '', generos[i] || '']);
+  const maxList = Math.max(signaturas.length, estados.length);
+  for (let i = 0; i < maxList; i++) listas.addRow([signaturas[i] || '', estados[i] || '']);
   listas.columns.forEach(c => { c.width = 24; });
   const maxRow = Math.max(books.length + 100, 500);
   const warnList = (formula, title) => ({ type: 'list', allowBlank: true, formulae: [formula], showErrorMessage: true, errorStyle: 'warning', errorTitle: title, error: 'Valor fuera de la lista sugerida. Puedes aceptarlo igualmente o añadirlo a la pestaña Listas.' });
   ws.dataValidations.add('E2:E' + maxRow, warnList('=Listas!$A$2:$A$200', 'Categoría nueva'));
   ws.dataValidations.add('H2:H' + maxRow, warnList('=Listas!$B$2:$B$10', 'Estado'));
-  ws.dataValidations.add('O2:O' + maxRow, warnList('=Listas!$C$2:$C$200', 'Género nuevo'));
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 function readJson(file, fallback) {

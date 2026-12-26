@@ -12,3 +12,19 @@ test('Deshacer no revierte un campo ajeno editado desde la hoja',async t=>{
 });
 test('Un error de sincronización conserva el último catálogo válido',async t=>{let fail=false;const b={...cleanBook({titulo:'Libro'}),id:'uno'};const c=fixture(t,{name:'Test',listMedia:async()=>[],listBooks:async()=>{if(fail)throw new Error('Sin conexión');return[b];}});await c.sync();fail=true;await assert.rejects(c.sync(),/Sin conexión/);assert.equal(c.get('uno').titulo,'Libro');assert.match(c.lastError,/conexión/);});
 test('Un volumen no se reutiliza silenciosamente para otra fuente',async t=>{const c=fixture(t);await c.sync();assert.throws(()=>new Catalogo(c.provider,c.dataDir,'otra'),/otra alternativa/);});
+test('Empareja automáticamente fotos de Drive en filas añadidas solo con A:K sin volver a añadir fotos quitadas',async t=>{
+  let patched=null;
+  const libro={...cleanBook({titulo:'El libro nuevo',estado:'Disponible'}),id:'n1',fila:2};
+  const provider={
+    name:'Google Sheets + Drive',
+    listMedia:async()=>[{id:'f1',name:'libro nuevo, el 01.jpg',size:123,tag:'t1'},{id:'f2',name:'libro nuevo, el 02.jpg',size:124,tag:'t2'}],
+    listBooks:async()=>[patched?{...libro,...patched}:libro],
+    patch:async(id,patch)=>{patched={...(patched||{}),...patch};return{...libro,...patched};}
+  };
+  const c=fixture(t,provider);await c.sync();
+  assert.deepEqual(c.get('n1').portadas,['libro nuevo, el 01.jpg']);
+  assert.deepEqual(c.get('n1').contraportadas,['libro nuevo, el 02.jpg']);
+  await c.removeMedia('n1','libro nuevo, el 01.jpg',revision(c.get('n1')));
+  await c.sync();
+  assert.deepEqual(c.get('n1').portadas,[]);
+});

@@ -34,11 +34,74 @@ class Catalogo {
         if (altas.length || bajas.length) this.state.novedades = { primeraVez: false, generado: new Date().toISOString(), altas, bajas };
       }
       this.files = files.filter(f => safeName(f.name)); this.state.libros = books;
+      await this.autoLinkFromMedia();
       this.lastSync = new Date().toISOString(); this.lastError = '';
       if (changed || !fs.existsSync(this.file)) this.save();
-      return books;
+      return this.state.libros;
     } catch (e) { this.lastError = e.message; throw e; }
     finally { this.busy = false; }
+  }
+  async autoLinkFromMedia() {
+    if (!this.files.length || !this.state.libros.length) return 0;
+    const used = new Set();
+    const byKey = new Map();
+    for (const b of this.state.libros) {
+      for (const n of [...(b.portadas || []), ...(b.contraportadas || []), ...(b.infoArchivo ? [b.infoArchivo] : [])]) used.add(n);
+      const k = keyTitle(b.titulo);
+      if (k) { if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(b); }
+    }
+    const removed = new Set();
+    for (const h of this.state.historial || []) {
+      if (h.accion !== 'archivo' || !h.antes || !h.despues) continue;
+      for (const f of ['portadas', 'contraportadas']) {
+        for (const n of (h.antes[f] || [])) if (!(h.despues[f] || []).includes(n)) removed.add(h.libroId + ':' + n);
+      }
+      if (h.antes.infoArchivo && !h.despues.infoArchivo) removed.add(h.libroId + ':' + h.antes.infoArchivo);
+    }
+    const patches = new Map();
+    const docFiles = new Map();
+    for (const file of this.files) {
+      if (used.has(file.name)) continue;
+      const m = file.name.match(/^(.*?)\s+0?([123])([a-z])?\.(jpg|jpeg|png|webp|docx|pdf|txt|md)$/i);
+      if (!m || m[3]) continue;
+      const matches = byKey.get(keyTitle(m[1])) || [];
+      if (matches.length !== 1) continue;
+      const b = matches[0];
+      if (removed.has(b.id + ':' + file.name)) continue;
+      const slot = m[2];
+      const ext = '.' + m[4].toLowerCase();
+      const isImg = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext);
+      const isDoc = ['.docx', '.pdf', '.txt', '.md'].includes(ext);
+      if (slot === '1' && isImg && !(b.portadas && b.portadas.length)) {
+        const p = patches.get(b.id) || {}; if (!p.portadas) p.portadas = [file.name]; patches.set(b.id, p); used.add(file.name);
+      } else if (slot === '2' && isImg && !(b.contraportadas && b.contraportadas.length)) {
+        const p = patches.get(b.id) || {}; if (!p.contraportadas) p.contraportadas = [file.name]; patches.set(b.id, p); used.add(file.name);
+      } else if (slot === '3' && isDoc && !b.infoArchivo) {
+        const p = patches.get(b.id) || {}; if (!p.infoArchivo) { p.infoArchivo = file.name; if (ext === '.docx') docFiles.set(b.id, file); } patches.set(b.id, p); used.add(file.name);
+      }
+    }
+    if (!patches.size) return 0;
+    let linked = 0;
+    for (const [id, patch] of [...patches.entries()].slice(0, 10)) {
+      const idx = this.state.libros.findIndex(b => b.id === id);
+      if (idx < 0) continue;
+      const before = this.state.libros[idx];
+      const docFile = docFiles.get(id);
+      if (docFile && this.provider.download) {
+        try {
+          const buf = await this.provider.download(docFile);
+          const fields = await docxFields(buf);
+          for (const k of ['paginas', 'sinopsis', 'genero', 'fechaPublicacion']) if (fields[k] && !before[k]) patch[k] = fields[k];
+        } catch { /* conserve file association even if docx parsing fails */ }
+      }
+      try {
+        const after = this.provider.patch ? await this.provider.patch(id, patch, before) : { ...before, ...patch };
+        this.state.libros[idx] = after;
+        linked++;
+      } catch { /* retry on next sync if row changed concurrently */ }
+    }
+    if (linked) this.save();
+    return linked;
   }
   sync() { return this.serial(() => this.refresh()); }
   switchProvider(nextProvider, nextSource) {
@@ -233,7 +296,7 @@ class Catalogo {
     if (thumbnail) buffer = await require('sharp')(buffer, { limitInputPixels: 40000000 }).rotate().resize({ width: 320, height: 480, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 75 }).toBuffer();
     fs.writeFileSync(cacheFile, buffer);
     // Bound generated caches on the persistent volume (originals remain at the provider).
-    const entries = fs.readdirSync(cacheDir); if (entries.length > 2000) { const old = entries.map(n => ({ n, t: fs.statSync(path.join(cacheDir, n)).mtimeMs })).sort((a, b) => a.t - b.t); for (const f of old.slice(0, 200)) fs.unlinkSync(path.join(cacheDir, f.n)); }
+    const entries = fs.readdirSync(cacheDir); if (entries.length > 8000) { const old = entries.map(n => ({ n, t: fs.statSync(path.join(cacheDir, n)).mtimeMs })).sort((a, b) => a.t - b.t); for (const f of old.slice(0, 500)) fs.unlinkSync(path.join(cacheDir, f.n)); }
     return buffer;
   }
 }
