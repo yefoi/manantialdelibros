@@ -40,3 +40,15 @@ test('Google asigna ID a las altas de la hoja antes de incorporarlas al catálog
   const provider=new Google({GOOGLE_SHEET_ID:'s',GOOGLE_FOLDER_ID:'f'},'.',{client:{getAccessToken:async()=>({token:'test-token'})},fetcher:async(url,o)=>{if(o.method==='POST'){write=JSON.parse(o.body);return response({});}return response({values:[HEADERS,row]});}});
   const result=await provider.listBooks();assert.equal(write.data[0].range,"'Catalogo'!L2");assert.equal(write.data[0].values[0][0],result[0].id);
 });
+test('Google envía fotos retiradas a la papelera de Drive y las restaura al deshacer',async()=>{
+  const calls=[];
+  const provider=new Google({GOOGLE_SHEET_ID:'s',GOOGLE_FOLDER_ID:'f'},'.',{client:{getAccessToken:async()=>({token:'test-token'})},fetcher:async(url,o)=>{
+    calls.push({url,o});
+    if(url.includes('trashed+%3D+true'))return response({files:[{id:'id-vieja',name:'portada.jpg',size:'100',md5Checksum:'abc'}]});
+    return response({id:'id-vieja',name:'portada.jpg',size:'100',md5Checksum:'abc',trashed:false});
+  }});
+  await provider.trash({id:'id-vieja',name:'portada.jpg'});
+  assert.equal(calls[0].o.method,'PATCH');assert.deepEqual(JSON.parse(calls[0].o.body),{trashed:true});
+  const restored=await provider.restore('portada.jpg');
+  assert.equal(restored.id,'id-vieja');assert.equal(calls[2].o.method,'PATCH');assert.deepEqual(JSON.parse(calls[2].o.body),{trashed:false});
+});

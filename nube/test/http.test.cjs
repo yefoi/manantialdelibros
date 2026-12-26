@@ -32,9 +32,11 @@ test('Quitar imagen con deshacer, diagnóstico, novedades, salud y SSE',async t=
   assert.equal(uploaded.status,200);b=(await uploaded.json()).libro;assert.equal(b.portadas.length,1);
   const removed=await fetch(root+'/api/libros/'+b.id+'/media?archivo='+encodeURIComponent(b.portadas[0]),{method:'DELETE',headers:{Cookie:cookie,'If-Match':b._revision}});
   assert.equal(removed.status,200);const afterRemove=(await removed.json()).libro;assert.equal(afterRemove.portadas.length,0);
+  const diagAfterRemove=await(await fetch(root+'/api/diagnostico',{headers:{Cookie:cookie}})).json();assert.equal(diagAfterRemove.totalArchivos,0);assert.equal(diagAfterRemove.avisos.length,0);
   const hist=(await(await fetch(root+'/api/historial',{headers:{Cookie:cookie}})).json()).cambios;
   const undo=await fetch(root+'/api/historial/deshacer',{method:'POST',headers,body:JSON.stringify({id:hist[0].id})});
-  assert.equal(undo.status,200);assert.equal((await undo.json()).libro.portadas.length,1);
+  assert.equal(undo.status,200);const restoredBook=(await undo.json()).libro;assert.equal(restoredBook.portadas.length,1);
+  assert.equal((await fetch(root+'/media/thumb/'+encodeURIComponent(restoredBook.portadas[0]))).status,200);
   const diag=await(await fetch(root+'/api/diagnostico',{headers:{Cookie:cookie}})).json();assert.equal(diag.totalArchivos,1);assert.equal(diag.avisos.length,0);
   const nov=await(await fetch(root+'/api/novedades',{headers:{Cookie:cookie}})).json();assert.equal(nov.primeraVez,true);
   const salud=await(await fetch(root+'/api/salud',{headers:{Cookie:cookie}})).json();assert.equal(salud.catalogo.total,1);assert.ok(!JSON.stringify(salud).includes('password-larga'));

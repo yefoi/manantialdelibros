@@ -175,10 +175,34 @@ class Catalogo {
         const fields = await docxFields(buffer);
         for (const k of ['paginas', 'sinopsis', 'genero', 'fechaPublicacion']) if (fields[k]) patch[k] = fields[k];
       }
-      // Files are kept when replaced, so an undo does not depend on a deleted image.
+      const prevNames = type === 'info' ? (before.infoArchivo ? [before.infoArchivo] : []) : [...(before[type === 'portada' ? 'portadas' : 'contraportadas'] || [])];
       const file = await this.provider.upload(name, buffer, mime); this.files.push(file);
-      return this.patchInside(id, patch, expected, 'archivo');
+      const book = await this.patchInside(id, patch, expected, 'archivo');
+      await this.trashUnused(prevNames);
+      return book;
     });
+  }
+  async trashUnused(names) {
+    if (!this.provider.trash || !names?.length) return;
+    for (const name of [...new Set(names.filter(Boolean))]) {
+      if (this.referenced(name)) continue;
+      const matches = this.files.filter(f => f.name === name);
+      if (matches.length !== 1) continue;
+      try {
+        await this.provider.trash(matches[0]);
+        this.files = this.files.filter(f => f.id !== matches[0].id || f.name !== matches[0].name);
+      } catch { /* non-fatal: file can be cleaned later if provider rejected trash */ }
+    }
+  }
+  async restoreNeeded(names) {
+    if (!this.provider.restore || !names?.length) return;
+    for (const name of [...new Set(names.filter(Boolean))]) {
+      if (this.files.some(f => f.name === name)) continue;
+      try {
+        const restored = await this.provider.restore(name);
+        if (restored) this.files.push(restored);
+      } catch { /* non-fatal */ }
+    }
   }
   bulk(files) {
     return this.serial(async () => {
@@ -207,7 +231,16 @@ class Catalogo {
       const current = this.get(item.libroId), changes = {};
       for (const k of Object.keys(cleanBook(item.antes))) if (JSON.stringify(item.antes[k]) !== JSON.stringify(item.despues[k])) changes[k] = item.antes[k];
       assertUnchanged(current, item.despues, changes);
-      const book = await this.patchInside(current.id, changes, revision(current), 'deshacer'); item.deshecho = true; this.save(); return book;
+      const toRestore = [...(changes.portadas || []), ...(changes.contraportadas || []), ...(changes.infoArchivo ? [changes.infoArchivo] : [])];
+      const toMaybeTrash = [
+        ...(Object.hasOwn(changes, 'portadas') ? (current.portadas || []) : []),
+        ...(Object.hasOwn(changes, 'contraportadas') ? (current.contraportadas || []) : []),
+        ...(Object.hasOwn(changes, 'infoArchivo') && current.infoArchivo ? [current.infoArchivo] : [])
+      ].filter(n => !toRestore.includes(n));
+      await this.restoreNeeded(toRestore);
+      const book = await this.patchInside(current.id, changes, revision(current), 'deshacer'); item.deshecho = true; this.save();
+      await this.trashUnused(toMaybeTrash);
+      return book;
     });
   }
   removeMedia(id, name, expected) {
@@ -221,8 +254,9 @@ class Catalogo {
       if ((before.contraportadas || []).includes(name)) patch.contraportadas = before.contraportadas.filter(n => n !== name);
       if (before.infoArchivo === name) patch.infoArchivo = '';
       if (!Object.keys(patch).length) throw error('Ese archivo no está asociado a esta ficha.', 404);
-      // Underlying file is kept so Undo can restore the association cleanly.
-      return this.patchInside(id, patch, expected, 'archivo');
+      const book = await this.patchInside(id, patch, expected, 'archivo');
+      await this.trashUnused([name]);
+      return book;
     });
   }
   novedades() {

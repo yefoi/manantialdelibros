@@ -110,6 +110,10 @@ class Microsoft {
     const file = await this.call(this.root + '/items/' + enc(this.env.MS_FOLDER_ID) + ':/' + enc(name) + ':/content', { method: 'PUT', body: buffer, headers: { 'Content-Type': mime } });
     return { id: file.id, name: file.name, size: file.size, tag: file.eTag };
   }
+  async trash(file) {
+    if (!file?.id) return;
+    await this.call(this.root + '/items/' + enc(file.id), { method: 'DELETE' });
+  }
 }
 class Google {
   constructor(env, dataDir, deps = {}) {
@@ -162,12 +166,39 @@ class Google {
     const uploaded = await this.call('https://www.googleapis.com/upload/drive/v3/files/' + enc(meta.id) + '?uploadType=media&fields=id,name,size,md5Checksum,modifiedTime', { method: 'PATCH', body: buffer, headers: { 'Content-Type': mime } });
     return { id: uploaded.id, name: uploaded.name, size: Number(uploaded.size), tag: uploaded.md5Checksum || uploaded.modifiedTime };
   }
+  async trash(file) {
+    if (!file?.id) return;
+    await this.call(DRIVE + '/files/' + enc(file.id) + '?fields=id,trashed', { method: 'PATCH', body: { trashed: true } });
+  }
+  async restore(name) {
+    const q = "'" + this.env.GOOGLE_FOLDER_ID.replace(/'/g, "\\'") + "' in parents and trashed = true and name = '" + String(name).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
+    const qs = new URLSearchParams({ q, fields: 'files(id,name,size,modifiedTime,md5Checksum)', pageSize: '5', orderBy: 'modifiedTime desc' });
+    const page = await this.call(DRIVE + '/files?' + qs);
+    const hit = (page.files || [])[0];
+    if (!hit) return null;
+    const restored = await this.call(DRIVE + '/files/' + enc(hit.id) + '?fields=id,name,size,md5Checksum,modifiedTime', { method: 'PATCH', body: { trashed: false } });
+    return { id: restored.id, name: restored.name, size: Number(restored.size || 0), tag: restored.md5Checksum || restored.modifiedTime };
+  }
 }
 class Independiente {
-  constructor(dataDir) { this.dataDir = dataDir; this.name = 'Nube independiente'; this.mediaDir = path.join(dataDir, 'media'); fs.mkdirSync(this.mediaDir, { recursive: true }); }
+  constructor(dataDir) { this.dataDir = dataDir; this.name = 'Nube independiente'; this.mediaDir = path.join(dataDir, 'media'); this.trashDir = path.join(this.mediaDir, '.papelera'); fs.mkdirSync(this.mediaDir, { recursive: true }); }
   async listMedia() { return fs.readdirSync(this.mediaDir).filter(n => !n.startsWith('.')).map(name => { const s = fs.statSync(path.join(this.mediaDir, name)); return { id: name, name, size: s.size, tag: String(s.mtimeMs) }; }); }
   async download(file) { return fs.readFileSync(path.join(this.mediaDir, file.name)); }
   async upload(name, buffer) { fs.writeFileSync(path.join(this.mediaDir, name), buffer); return { id: name, name, size: buffer.length, tag: String(Date.now()) }; }
+  async trash(file) {
+    const src = path.join(this.mediaDir, file.name);
+    if (!fs.existsSync(src)) return;
+    fs.mkdirSync(this.trashDir, { recursive: true });
+    fs.renameSync(src, path.join(this.trashDir, file.name));
+  }
+  async restore(name) {
+    const src = path.join(this.trashDir, name);
+    if (!fs.existsSync(src)) return null;
+    const dst = path.join(this.mediaDir, name);
+    fs.renameSync(src, dst);
+    const s = fs.statSync(dst);
+    return { id: name, name, size: s.size, tag: String(s.mtimeMs) };
+  }
 }
 function createProvider(env, dataDir) {
   switch (env.CLOUD_PROVIDER || 'independiente') {
