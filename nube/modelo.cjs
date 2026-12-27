@@ -99,18 +99,18 @@ async function writeExcel(books) {
   ws.addTable({ name: 'Catalogo', ref: 'A1', headerRow: true, style: { theme: 'TableStyleMedium2', showRowStripes: true }, columns: HEADERS.map(name => ({ name, filterButton: true })), rows: books.map(bookToRow) });
   ws.columns.forEach((c, i) => { c.width = [1, 13].includes(i) ? 50 : i === 0 ? 12 : 22; });
   for (let col = 12; col <= 19; col++) ws.getColumn(col).hidden = true;
-  const listas = wb.addWorksheet('Listas');
-  listas.addRow(['SIGNATURAS', 'ESTADOS']);
   const baseSignaturas = ['Autoayuda', 'Biografía', 'Ensayo', 'No Ficción', 'Novela', 'Otros', 'Poesía', 'Relato', 'Teatro'];
-  const signaturas = [...new Set([...baseSignaturas, ...books.map(b => text(b.signatura)).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'es'));
+  const allSignaturas = [...new Set([...baseSignaturas, ...books.map(b => text(b.signatura).replace(/[",]/g, ' ').trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'es'));
+  const signaturas = [];
+  for (const s of allSignaturas) {
+    const next = [...signaturas, s].join(',');
+    if (next.length <= 245) signaturas.push(s);
+  }
   const estados = ESTADOS.filter(Boolean);
-  const maxList = Math.max(signaturas.length, estados.length);
-  for (let i = 0; i < maxList; i++) listas.addRow([signaturas[i] || '', estados[i] || '']);
-  listas.columns.forEach(c => { c.width = 24; });
   const maxRow = Math.max(books.length + 100, 500);
-  const warnList = (formula, title) => ({ type: 'list', allowBlank: true, formulae: [formula], showErrorMessage: true, errorStyle: 'warning', errorTitle: title, error: 'Valor fuera de la lista sugerida. Puedes aceptarlo igualmente o añadirlo a la pestaña Listas.' });
-  ws.dataValidations.add('E2:E' + maxRow, warnList('=Listas!$A$2:$A$200', 'Categoría nueva'));
-  ws.dataValidations.add('H2:H' + maxRow, warnList('=Listas!$B$2:$B$10', 'Estado'));
+  const warnList = (items, title) => ({ type: 'list', allowBlank: true, formulae: ['"' + items.join(',') + '"'], showErrorMessage: true, errorStyle: 'warning', errorTitle: title, error: 'Valor fuera de la lista sugerida. Puedes aceptarlo igualmente.' });
+  ws.dataValidations.add('E2:E' + maxRow, warnList(signaturas, 'Categoría nueva'));
+  ws.dataValidations.add('H2:H' + maxRow, warnList(estados, 'Estado'));
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 function readJson(file, fallback) {
