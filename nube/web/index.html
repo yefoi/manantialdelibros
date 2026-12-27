@@ -360,6 +360,24 @@
       <label class="campo" id="campoNuevoSalida" hidden><span>Fecha de salida (donado)</span><input type="date" id="nuevoSalida"></label>
       <label class="campo ancho"><span>Sinopsis</span><textarea id="nuevoSinopsis" rows="3"></textarea></label>
       <label class="campo ancho"><span>Observaciones</span><input type="text" id="nuevoObservaciones"></label>
+      <div class="campo">
+        <span>Portada (opcional)</span>
+        <input type="file" id="nuevoPortada" accept=".jpg,.jpeg,.png,.webp,image/*">
+        <div class="foto-previa" id="previaPortada" hidden>
+          <img id="previaPortadaImg" alt="Vista previa de portada">
+          <span class="foto-previa-nombre" id="previaPortadaNombre"></span>
+          <button class="boton boton-contorno boton-pequeno" type="button" data-limpiar-foto="nuevoPortada">Quitar</button>
+        </div>
+      </div>
+      <div class="campo">
+        <span>Contraportada (opcional)</span>
+        <input type="file" id="nuevoContraportada" accept=".jpg,.jpeg,.png,.webp,image/*">
+        <div class="foto-previa" id="previaContraportada" hidden>
+          <img id="previaContraportadaImg" alt="Vista previa de contraportada">
+          <span class="foto-previa-nombre" id="previaContraportadaNombre"></span>
+          <button class="boton boton-contorno boton-pequeno" type="button" data-limpiar-foto="nuevoContraportada">Quitar</button>
+        </div>
+      </div>
     </div>
     <p class="error" id="nuevoError" role="alert" hidden></p>
     <div class="formulario-acciones"><button class="boton boton-principal" type="submit" id="btnGuardarNuevo">Guardar libro</button></div>

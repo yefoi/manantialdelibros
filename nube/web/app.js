@@ -2000,8 +2000,42 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarCatalogo(); });
 
     // Libro nuevo
+    const previasNuevo = {};
+    const actualizarPreviaNuevo = (inputId) => {
+      const inp = $('#' + inputId);
+      const sufijo = inputId === 'nuevoPortada' ? 'Portada' : 'Contraportada';
+      const caja = $('#previa' + sufijo);
+      const imgEl = $('#previa' + sufijo + 'Img');
+      const nomEl = $('#previa' + sufijo + 'Nombre');
+      if (previasNuevo[inputId]) { URL.revokeObjectURL(previasNuevo[inputId]); delete previasNuevo[inputId]; }
+      const f = inp && inp.files && inp.files[0];
+      if (!f) { caja.hidden = true; imgEl.removeAttribute('src'); nomEl.textContent = ''; return; }
+      const url = URL.createObjectURL(f);
+      previasNuevo[inputId] = url;
+      imgEl.src = url;
+      nomEl.textContent = f.name;
+      caja.hidden = false;
+    };
+    const limpiarPreviasNuevo = () => {
+      ['nuevoPortada', 'nuevoContraportada'].forEach((id) => {
+        const inp = $('#' + id);
+        if (inp) inp.value = '';
+        actualizarPreviaNuevo(id);
+      });
+    };
+    $('#nuevoPortada').addEventListener('change', () => actualizarPreviaNuevo('nuevoPortada'));
+    $('#nuevoContraportada').addEventListener('change', () => actualizarPreviaNuevo('nuevoContraportada'));
+    $$('[data-limpiar-foto]').forEach((b) => b.addEventListener('click', () => {
+      const id = b.dataset.limpiarFoto;
+      const inp = $('#' + id);
+      if (inp) inp.value = '';
+      actualizarPreviaNuevo(id);
+    }));
+    $('#panelNuevo').addEventListener('close', limpiarPreviasNuevo);
+
     $('#btnNuevoLibro').addEventListener('click', () => {
       $('#formNuevo').reset();
+      limpiarPreviasNuevo();
       $('#nuevoError').hidden = true;
       $('#nuevoEntrada').value = hoyISO();
       $('#campoNuevoSalida').hidden = true;
@@ -2017,8 +2051,16 @@
       e.preventDefault();
       const err = $('#nuevoError');
       const boton = $('#btnGuardarNuevo');
+      const fPortada = $('#nuevoPortada').files && $('#nuevoPortada').files[0];
+      const fContra = $('#nuevoContraportada').files && $('#nuevoContraportada').files[0];
+      if ((fPortada && fPortada.size > 30 * 1024 * 1024) || (fContra && fContra.size > 30 * 1024 * 1024)) {
+        err.textContent = 'Cada imagen debe pesar como máximo 30 MB.';
+        err.hidden = false;
+        return;
+      }
       err.hidden = true;
       boton.disabled = true;
+      boton.textContent = 'Guardando libro…';
       const campos = {
         titulo: $('#nuevoTitulo').value, autor: $('#nuevoAutor').value, editorial: $('#nuevoEditorial').value,
         signatura: $('#nuevoSignatura').value, estanteria: $('#nuevoEstanteria').value, balda: $('#nuevoBalda').value,
@@ -2029,13 +2071,29 @@
       try {
         const res = await api('/api/libros', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(campos) });
         actualizarLibroLocal(res.libro);
+        const fallosFoto = [];
+        if (fPortada) {
+          boton.textContent = 'Subiendo portada…';
+          try { await subirArchivo(res.libro.id, 'portada', fPortada); }
+          catch (ex) { fallosFoto.push('portada: ' + ex.message); }
+        }
+        if (fContra) {
+          boton.textContent = 'Subiendo contraportada…';
+          try { await subirArchivo(res.libro.id, 'contraportada', fContra); }
+          catch (ex) { fallosFoto.push('contraportada: ' + ex.message); }
+        }
         $('#panelNuevo').close();
         e.target.reset();
+        limpiarPreviasNuevo();
         pintar(false); pintarPortadaDatos(); pintarFiltrosCategoria();
-        toast('Libro añadido');
+        if (fallosFoto.length) toast('Libro añadido, pero falló alguna foto (' + fallosFoto.join('; ') + ')', true);
+        else toast(fPortada || fContra ? 'Libro y fotos añadidos' : 'Libro añadido');
         abrirDetalle(res.libro.id);
       } catch (ex) { err.textContent = ex.message; err.hidden = false; }
-      finally { boton.disabled = false; }
+      finally {
+        boton.disabled = false;
+        boton.textContent = 'Guardar libro';
+      }
     });
 
     // Menú de la cabecera en móvil
