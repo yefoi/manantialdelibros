@@ -450,6 +450,24 @@
     <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
   </div>
   <div class="panel-cuerpo">
+    <section class="historial-grafico" id="historialGrafico" hidden>
+      <div class="historial-grafico-cab">
+        <div>
+          <h3 class="historial-grafico-titulo" id="historialGraficoTitulo">Actividad registrada</h3>
+          <p class="historial-grafico-sub" id="historialGraficoSub"></p>
+        </div>
+        <div class="historial-periodos" id="historialPeriodos" role="group" aria-label="Periodo del gráfico">
+          <button type="button" data-periodo="7d" aria-pressed="false">7 días</button>
+          <button type="button" class="activo" data-periodo="30d" aria-pressed="true">30 días</button>
+          <button type="button" data-periodo="12m" aria-pressed="false">12 meses</button>
+          <button type="button" data-periodo="todo" aria-pressed="false">Todo</button>
+        </div>
+      </div>
+      <div class="historial-kpis" id="historialKpis" aria-label="Totales por tipo de movimiento"></div>
+      <div class="historial-svg-wrap" id="historialSvgWrap"></div>
+      <div class="historial-detalle-barra" id="historialDetalle" aria-live="polite"></div>
+      <p class="historial-grafico-nota">Solo movimientos registrados desde la web (sin cambios deshechos ni ediciones directas en Google Sheets). Pulsa una categoría para mostrarla u ocultarla.</p>
+    </section>
     <p class="nota" id="historialResumen"></p>
     <div class="revision-filtros">
       <label class="campo"><span>Buscar</span>

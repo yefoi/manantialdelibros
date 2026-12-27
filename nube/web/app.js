@@ -26,7 +26,11 @@
     actualizando: false,
     novedades: { altas: [], bajas: [], primeraVez: true },
     diagnostico: { avisos: [], totalArchivos: 0 },
-    historial: { cambios: [] }
+    historial: { cambios: [] },
+    historialPeriodo: '30d',
+    historialSeriesOcultas: {},
+    historialCubos: [],
+    historialCuboActivo: -1
   };
 
   /* ------------------------------------------------------------ utilidades */
@@ -1171,6 +1175,351 @@
     estado: 'Estado', ficha: 'Ficha', alta: 'Alta', archivo: 'Archivos',
     deshacer: 'Deshacer', importacion: 'Importación'
   };
+  const SERIES_HISTORIAL = [
+    { clave: 'altas', etiqueta: 'Añadidos', singular: 'añadido', plural: 'añadidos' },
+    { clave: 'prestados', etiqueta: 'Prestados', singular: 'prestado', plural: 'prestados' },
+    { clave: 'donados', etiqueta: 'Donados', singular: 'donado', plural: 'donados' },
+    { clave: 'devueltos', etiqueta: 'Devueltos', singular: 'devuelto', plural: 'devueltos' },
+    { clave: 'ediciones', etiqueta: 'Ediciones', singular: 'edición', plural: 'ediciones' }
+  ];
+  const ETIQUETA_PERIODO = {
+    '7d': 'Últimos 7 días',
+    '30d': 'Últimos 30 días',
+    '12m': 'Últimos 12 meses',
+    todo: 'Todo el historial registrado'
+  };
+  const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+  function clasificarEventoHistorial(e) {
+    if (!e || e.deshecho || e.accion === 'deshacer' || e.accion === 'importacion') return null;
+    if (e.accion === 'alta') return 'altas';
+    if (e.antes && e.despues && (e.antes.estado || '') !== (e.despues.estado || '')) {
+      if (e.despues.estado === 'Prestado') return 'prestados';
+      if (e.despues.estado === 'Donado') return 'donados';
+      if (e.despues.estado === 'Disponible') return 'devueltos';
+      return 'ediciones';
+    }
+    if (e.accion === 'ficha' || e.accion === 'estado' || e.accion === 'archivo') return 'ediciones';
+    return null;
+  }
+
+  function claveDiaLocal(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function claveMesLocal(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  }
+
+  function inicioSemanaLocal(d) {
+    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const diff = (x.getDay() + 6) % 7; // lunes = 0
+    x.setDate(x.getDate() - diff);
+    return x;
+  }
+
+  function nuevoCuboHistorial(clave, etiqueta, etiquetaLarga) {
+    return { clave, etiqueta, etiquetaLarga, altas: 0, prestados: 0, donados: 0, devueltos: 0, ediciones: 0, total: 0 };
+  }
+
+  function construirCubosHistorial(eventos, periodo) {
+    const ahora = new Date();
+    const hoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+    const cubos = [];
+    const mapa = new Map();
+
+    const agregarDias = (desde, hasta) => {
+      const cur = new Date(desde.getFullYear(), desde.getMonth(), desde.getDate());
+      while (cur <= hasta) {
+        const k = claveDiaLocal(cur);
+        const c = nuevoCuboHistorial(
+          k,
+          cur.getDate() + ' ' + MESES_CORTOS[cur.getMonth()],
+          cur.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+        );
+        cubos.push(c);
+        mapa.set(k, c);
+        cur.setDate(cur.getDate() + 1);
+      }
+    };
+
+    const agregarSemanas = (desde, hasta) => {
+      const cur = inicioSemanaLocal(desde);
+      const fin = inicioSemanaLocal(hasta);
+      while (cur <= fin) {
+        const dom = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + 6);
+        const k = claveDiaLocal(cur);
+        const c = nuevoCuboHistorial(
+          k,
+          cur.getDate() + ' ' + MESES_CORTOS[cur.getMonth()],
+          'Semana del ' + cur.getDate() + ' ' + MESES_CORTOS[cur.getMonth()] + ' al ' +
+            dom.getDate() + ' ' + MESES_CORTOS[dom.getMonth()] + ' ' + dom.getFullYear()
+        );
+        cubos.push(c);
+        mapa.set(k, c);
+        cur.setDate(cur.getDate() + 7);
+      }
+    };
+
+    const agregarMeses = (desde, hasta) => {
+      const cur = new Date(desde.getFullYear(), desde.getMonth(), 1);
+      const fin = new Date(hasta.getFullYear(), hasta.getMonth(), 1);
+      let anioAnterior = -1;
+      while (cur <= fin) {
+        const k = claveMesLocal(cur);
+        const y = cur.getFullYear();
+        const etiq = MESES_CORTOS[cur.getMonth()] + (y !== anioAnterior ? ' ' + String(y).slice(-2) : '');
+        anioAnterior = y;
+        const c = nuevoCuboHistorial(
+          k,
+          etiq,
+          cur.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })
+        );
+        cubos.push(c);
+        mapa.set(k, c);
+        cur.setMonth(cur.getMonth() + 1);
+      }
+    };
+
+    let modo = 'dia';
+    if (periodo === '7d') {
+      const d0 = new Date(hoy); d0.setDate(d0.getDate() - 6);
+      agregarDias(d0, hoy);
+    } else if (periodo === '30d') {
+      const d0 = new Date(hoy); d0.setDate(d0.getDate() - 29);
+      agregarDias(d0, hoy);
+    } else if (periodo === '12m') {
+      modo = 'mes';
+      const m0 = new Date(hoy.getFullYear(), hoy.getMonth() - 11, 1);
+      agregarMeses(m0, hoy);
+    } else {
+      const fechas = eventos.map((x) => x.fecha).filter(Boolean);
+      if (!fechas.length) {
+        const d0 = new Date(hoy); d0.setDate(d0.getDate() - 6);
+        agregarDias(d0, hoy);
+      } else {
+        let minD = fechas[0], maxD = fechas[0];
+        for (const f of fechas) {
+          if (f < minD) minD = f;
+          if (f > maxD) maxD = f;
+        }
+        const inicio = new Date(minD.getFullYear(), minD.getMonth(), minD.getDate());
+        const fin = maxD > hoy ? new Date(maxD.getFullYear(), maxD.getMonth(), maxD.getDate()) : hoy;
+        const diasSpan = Math.round((fin - inicio) / 86400000) + 1;
+        if (diasSpan <= 35) {
+          const d0 = diasSpan < 7 ? new Date(fin.getFullYear(), fin.getMonth(), fin.getDate() - 6) : inicio;
+          agregarDias(d0, fin);
+        } else if (diasSpan <= 180) {
+          modo = 'semana';
+          agregarSemanas(inicio, fin);
+        } else {
+          modo = 'mes';
+          agregarMeses(inicio, fin);
+        }
+      }
+    }
+
+    for (const ev of eventos) {
+      const k = modo === 'mes'
+        ? claveMesLocal(ev.fecha)
+        : (modo === 'semana' ? claveDiaLocal(inicioSemanaLocal(ev.fecha)) : claveDiaLocal(ev.fecha));
+      const c = mapa.get(k);
+      if (!c) continue;
+      c[ev.tipo]++;
+      c.total++;
+    }
+    return cubos;
+  }
+
+  function escalaEjeY(maxVal) {
+    if (maxVal <= 4) return { techo: 4, pasos: 4 };
+    const pasoBruto = maxVal / 4;
+    const mag = Math.pow(10, Math.floor(Math.log10(pasoBruto)));
+    const normP = pasoBruto / mag;
+    const paso = (normP <= 1 ? 1 : normP <= 2 ? 2 : normP <= 5 ? 5 : 10) * mag;
+    const pasos = Math.max(2, Math.ceil(maxVal / paso));
+    return { techo: pasos * paso, pasos };
+  }
+
+  function rutaBarraSuperior(x, y, w, h, r) {
+    const x2 = x + w, y2 = y + h;
+    return 'M' + x.toFixed(1) + ',' + y2.toFixed(1) +
+      ' L' + x.toFixed(1) + ',' + (y + r).toFixed(1) +
+      ' Q' + x.toFixed(1) + ',' + y.toFixed(1) + ' ' + (x + r).toFixed(1) + ',' + y.toFixed(1) +
+      ' L' + (x2 - r).toFixed(1) + ',' + y.toFixed(1) +
+      ' Q' + x2.toFixed(1) + ',' + y.toFixed(1) + ' ' + x2.toFixed(1) + ',' + (y + r).toFixed(1) +
+      ' L' + x2.toFixed(1) + ',' + y2.toFixed(1) + ' Z';
+  }
+
+  function pintarDetalleCuboHistorial(idx) {
+    const barra = $('#historialDetalle');
+    const cubos = estado.historialCubos || [];
+    if (!barra) return;
+    $$('#historialSvgWrap .hg-col-bg').forEach((el) => {
+      el.classList.toggle('activa', Number(el.dataset.idx) === idx);
+    });
+    estado.historialCuboActivo = idx;
+    const c = cubos[idx];
+    if (!c) {
+      barra.innerHTML = '<span>Pasa el cursor o toca cualquier barra para ver el desglose.</span>';
+      return;
+    }
+    const ocultas = estado.historialSeriesOcultas || {};
+    const visibles = SERIES_HISTORIAL.filter((s) => !ocultas[s.clave]);
+    const totalVis = visibles.reduce((acc, s) => acc + c[s.clave], 0);
+    const partes = visibles
+      .filter((s) => c[s.clave] > 0)
+      .map((s) => '<span class="historial-detalle-item">' +
+        '<span class="historial-kpi-punto hg-c-' + s.clave + '"></span>' +
+        c[s.clave].toLocaleString('es-ES') + ' ' + (c[s.clave] === 1 ? s.singular : s.plural) +
+      '</span>');
+    const titulo = c.etiquetaLarga.charAt(0).toUpperCase() + c.etiquetaLarga.slice(1);
+    barra.innerHTML = '<strong>' + escap(titulo) + '</strong>' +
+      (partes.length ? partes.join('') : '<span>Sin movimientos en las categorías visibles</span>') +
+      '<span class="historial-detalle-total">' + totalVis.toLocaleString('es-ES') +
+        (totalVis === 1 ? ' movimiento' : ' movimientos') + '</span>';
+  }
+
+  function pintarGraficoHistorial(cambios, usuarioElegido) {
+    const caja = $('#historialGrafico');
+    if (!caja) return;
+    if (!cambios.length) {
+      caja.hidden = true;
+      estado.historialCubos = [];
+      return;
+    }
+    caja.hidden = false;
+
+    const eventos = [];
+    for (const e of cambios) {
+      if (usuarioElegido && (e.usuario || '') !== usuarioElegido) continue;
+      const tipo = clasificarEventoHistorial(e);
+      if (!tipo) continue;
+      const fecha = new Date(e.fecha);
+      if (isNaN(fecha.getTime())) continue;
+      eventos.push({ tipo, fecha });
+    }
+
+    const periodo = estado.historialPeriodo || '30d';
+    const cubos = construirCubosHistorial(eventos, periodo);
+    estado.historialCubos = cubos;
+
+    const totales = { altas: 0, prestados: 0, donados: 0, devueltos: 0, ediciones: 0 };
+    let totalPeriodo = 0;
+    for (const c of cubos) {
+      for (const s of SERIES_HISTORIAL) totales[s.clave] += c[s.clave];
+      totalPeriodo += c.total;
+    }
+
+    const tituloEl = $('#historialGraficoTitulo');
+    if (tituloEl) tituloEl.textContent = usuarioElegido ? 'Actividad de ' + usuarioElegido : 'Actividad total';
+    const subEl = $('#historialGraficoSub');
+    if (subEl) {
+      subEl.textContent = (ETIQUETA_PERIODO[periodo] || '') + ' · ' +
+        totalPeriodo.toLocaleString('es-ES') + (totalPeriodo === 1 ? ' movimiento' : ' movimientos');
+    }
+
+    $$('#historialPeriodos [data-periodo]').forEach((b) => {
+      const activo = b.dataset.periodo === periodo;
+      b.classList.toggle('activo', activo);
+      b.setAttribute('aria-pressed', activo ? 'true' : 'false');
+    });
+
+    const ocultas = estado.historialSeriesOcultas || {};
+    const kpisEl = $('#historialKpis');
+    if (kpisEl) {
+      kpisEl.innerHTML = SERIES_HISTORIAL.map((s) => {
+        const activa = !ocultas[s.clave];
+        return '<button type="button" class="historial-kpi' + (activa ? '' : ' inactiva') +
+          '" data-serie="' + s.clave + '" aria-pressed="' + (activa ? 'true' : 'false') + '">' +
+          '<span class="historial-kpi-cab"><span class="historial-kpi-punto hg-c-' + s.clave + '"></span>' +
+            escap(s.etiqueta) + '</span>' +
+          '<b>' + totales[s.clave].toLocaleString('es-ES') + '</b>' +
+        '</button>';
+      }).join('');
+    }
+
+    const visibles = SERIES_HISTORIAL.filter((s) => !ocultas[s.clave]);
+    let maxY = 0;
+    for (const c of cubos) {
+      const suma = visibles.reduce((acc, s) => acc + c[s.clave], 0);
+      if (suma > maxY) maxY = suma;
+    }
+
+    const W = 760, H = 184;
+    const padL = 36, padR = 12, padT = 14, padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const { techo: techoY, pasos: lineas } = escalaEjeY(maxY);
+    const n = Math.max(1, cubos.length);
+    const pasoX = plotW / n;
+    const anchoBarra = Math.max(4, Math.min(34, pasoX * 0.64));
+
+    const partesSvg = [];
+    for (let i = 0; i <= lineas; i++) {
+      const valor = Math.round((techoY * i) / lineas);
+      const y = (padT + plotH - (plotH * i) / lineas).toFixed(1);
+      partesSvg.push(
+        '<line class="' + (i === 0 ? 'hg-base' : 'hg-grid') + '" x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '"></line>' +
+        '<text class="hg-axis" x="' + (padL - 7) + '" y="' + (Number(y) + 3.5).toFixed(1) + '" text-anchor="end">' + valor.toLocaleString('es-ES') + '</text>'
+      );
+    }
+
+    const pasoEtiq = n <= 12 ? 1 : Math.ceil(n / 7);
+    for (let i = 0; i < cubos.length; i++) {
+      const c = cubos[i];
+      const cx = padL + i * pasoX + pasoX / 2;
+      const colX = (padL + i * pasoX).toFixed(1);
+      partesSvg.push('<rect class="hg-col-bg" data-idx="' + i + '" x="' + colX + '" y="' + padT + '" width="' + pasoX.toFixed(1) + '" height="' + plotH + '" rx="4"></rect>');
+
+      let acumulado = 0;
+      const segmentos = visibles.filter((s) => c[s.clave] > 0);
+      for (let j = 0; j < segmentos.length; j++) {
+        const s = segmentos[j];
+        const v = c[s.clave];
+        const yInf = padT + plotH - (acumulado / techoY) * plotH;
+        acumulado += v;
+        const ySup = padT + plotH - (acumulado / techoY) * plotH;
+        const hSeg = Math.max(1.5, yInf - ySup);
+        const bx = cx - anchoBarra / 2;
+        const r = j === segmentos.length - 1 ? Math.min(3, anchoBarra / 2, hSeg) : 0;
+        if (r > 0.5) {
+          partesSvg.push('<path class="hg-bar-' + s.clave + '" d="' + rutaBarraSuperior(bx, ySup, anchoBarra, hSeg, r) + '"></path>');
+        } else {
+          partesSvg.push('<rect class="hg-bar-' + s.clave + '" x="' + bx.toFixed(1) + '" y="' + ySup.toFixed(1) + '" width="' + anchoBarra.toFixed(1) + '" height="' + hSeg.toFixed(1) + '"></rect>');
+        }
+      }
+
+      const mostrarEtiq = i === 0 || i === cubos.length - 1 || (i % pasoEtiq === 0 && (cubos.length - 1 - i) >= Math.ceil(pasoEtiq / 2));
+      if (mostrarEtiq) {
+        const anchor = i === 0 && n > 12 ? 'start' : (i === cubos.length - 1 && n > 12 ? 'end' : 'middle');
+        const tx = anchor === 'start' ? padL : (anchor === 'end' ? W - padR : cx);
+        partesSvg.push('<text class="hg-axis" x="' + tx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + anchor + '">' + escap(c.etiqueta) + '</text>');
+      }
+
+      const resumenAria = c.etiquetaLarga + ': ' + visibles.reduce((a, s) => a + c[s.clave], 0) + ' movimientos';
+      partesSvg.push(
+        '<rect class="hg-hit" data-idx="' + i + '" tabindex="0" role="button" aria-label="' + escap(resumenAria) +
+        '" x="' + colX + '" y="' + padT + '" width="' + pasoX.toFixed(1) + '" height="' + plotH + '"></rect>'
+      );
+    }
+
+    if (maxY === 0) {
+      partesSvg.push('<text class="hg-vacio" x="' + (padL + plotW / 2).toFixed(1) + '" y="' + (padT + plotH / 2 + 4).toFixed(1) + '" text-anchor="middle">Sin movimientos registrados en este periodo</text>');
+    }
+
+    const wrap = $('#historialSvgWrap');
+    if (wrap) {
+      wrap.innerHTML = '<svg class="historial-svg" viewBox="0 0 ' + W + ' ' + H +
+        '" role="img" aria-label="Gráfico de actividad de la biblioteca">' + partesSvg.join('') + '</svg>';
+    }
+
+    let defecto = -1;
+    for (let i = cubos.length - 1; i >= 0; i--) {
+      if (visibles.some((s) => cubos[i][s.clave] > 0)) { defecto = i; break; }
+    }
+    pintarDetalleCuboHistorial(defecto);
+  }
   const NOMBRE_CAMPO = {
     titulo: 'Título', autor: 'Autor', editorial: 'Editorial', signatura: 'Categoría',
     estanteria: 'Estantería', balda: 'Balda', estado: 'Estado', fechaEntrada: 'Entrada',
@@ -1237,6 +1586,7 @@
       if (usuarios.includes(actual)) selU.value = actual;
     }
     const usuarioElegido = selU ? selU.value : '';
+    pintarGraficoHistorial(cambios, usuarioElegido);
     const filtro = norm($('#historialBuscar').value);
     const lista = cambios.filter((e) => {
       if (usuarioElegido && (e.usuario || '') !== usuarioElegido) return false;
@@ -2087,6 +2437,29 @@
     $('#btnHistorial').addEventListener('click', abrirHistorial);
     $('#historialBuscar').addEventListener('input', pintarHistorial);
     $('#historialUsuario').addEventListener('change', pintarHistorial);
+    $('#historialPeriodos').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-periodo]');
+      if (!b) return;
+      estado.historialPeriodo = b.dataset.periodo;
+      pintarHistorial();
+    });
+    $('#historialKpis').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-serie]');
+      if (!b) return;
+      const clave = b.dataset.serie;
+      const ocultas = estado.historialSeriesOcultas || {};
+      const nuevas = { ...ocultas, [clave]: !ocultas[clave] };
+      const quedaAlguna = SERIES_HISTORIAL.some((s) => !nuevas[s.clave]);
+      estado.historialSeriesOcultas = quedaAlguna ? nuevas : {};
+      pintarHistorial();
+    });
+    const activarColumnaHistorial = (e) => {
+      const hit = e.target.closest('.hg-hit[data-idx]');
+      if (hit) pintarDetalleCuboHistorial(Number(hit.dataset.idx));
+    };
+    $('#historialSvgWrap').addEventListener('mouseover', activarColumnaHistorial);
+    $('#historialSvgWrap').addEventListener('focusin', activarColumnaHistorial);
+    $('#historialSvgWrap').addEventListener('click', activarColumnaHistorial);
     $('#historialLista').addEventListener('click', async (e) => {
       const boton = e.target.closest('[data-deshacer]');
       if (boton) {
