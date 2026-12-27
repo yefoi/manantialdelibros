@@ -1,12 +1,13 @@
 'use strict';
 
-const CACHE = 'manantial-estatico-v1';
+const CACHE = 'manantial-estatico-v2';
 const STATIC_URLS = [
   '/',
   '/style.css',
   '/app.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
+  '/img/logo-fundacion-manantial.png',
   '/assets/img/logo-libros.png'
 ];
 
