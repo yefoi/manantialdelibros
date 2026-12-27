@@ -31,6 +31,10 @@
       </svg>
       <span class="fundacion-texto"><small>Fundación</small><strong>Manantial</strong></span>
     </a>
+    <button class="tema-boton" id="btnTema" type="button" aria-label="Activar modo oscuro" title="Cambiar entre tema claro y oscuro">
+      <svg class="tema-luna" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg class="tema-sol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
     <button class="menu-boton" id="btnMenu" type="button" aria-label="Abrir menú" aria-expanded="false" aria-controls="cabeceraAcciones">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
     </button>
@@ -46,7 +50,7 @@
 </header>
 
 <main>
-  <section class="portada">
+  <section class="portada" id="portada">
     <img class="portada-logo" src="/assets/img/logo-libros.png" alt="" width="124" height="124">
     <p class="portada-antetitulo">Biblioteca comunitaria</p>
     <h1>Manantial de Libros</h1>
@@ -96,7 +100,14 @@
   </section>
 
   <section class="rejilla-zona" aria-label="Libros">
-    <p class="contador" id="contador"></p>
+    <div class="chips-filtros" id="chipsFiltros" hidden></div>
+    <div class="rejilla-cabecera">
+      <p class="contador" id="contador"></p>
+      <div class="vista-selector" role="group" aria-label="Modo de vista">
+        <button type="button" class="vista-boton activa" id="btnVistaRejilla" aria-pressed="true" title="Vista en portadas">Portadas</button>
+        <button type="button" class="vista-boton" id="btnVistaLista" aria-pressed="false" title="Vista en lista compacta">Lista</button>
+      </div>
+    </div>
     <div class="rejilla" id="rejilla"></div>
     <p class="vacio" id="vacio" hidden>No hay libros que coincidan con la búsqueda.</p>
     <div class="mas-zona"><button class="boton boton-contorno" id="btnMas" type="button" hidden>Cargar más libros</button></div>
@@ -123,7 +134,15 @@
 <dialog class="panel" id="panelDetalle">
   <div class="panel-cabecera">
     <p class="panel-etiqueta" id="detEtiqueta"></p>
-    <button class="cerrar" id="btnCerrarDetalle" type="button" aria-label="Cerrar">×</button>
+    <div class="panel-cabecera-acciones">
+      <div class="detalle-nav" id="detNav" hidden>
+        <button class="boton-icono" id="btnDetalleAnt" type="button" aria-label="Libro anterior" title="Libro anterior (←)">‹</button>
+        <span class="detalle-pos" id="detPosicion"></span>
+        <button class="boton-icono" id="btnDetalleSig" type="button" aria-label="Libro siguiente" title="Libro siguiente (→)">›</button>
+      </div>
+      <button class="boton boton-fantasma boton-pequeno" id="btnCopiarEnlace" type="button" title="Copiar enlace directo a este libro">Copiar enlace</button>
+      <button class="cerrar" id="btnCerrarDetalle" type="button" aria-label="Cerrar">×</button>
+    </div>
   </div>
   <div class="panel-cuerpo" id="detCuerpo"></div>
 </dialog>
@@ -155,154 +174,171 @@
     <p class="panel-etiqueta">Ajustes y gestión</p>
     <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
   </div>
+  <div class="ajustes-tabs" role="tablist" aria-label="Secciones de ajustes">
+    <button class="ajustes-tab activa" type="button" role="tab" aria-selected="true" data-tab-ajustes="catalogo">Catálogo</button>
+    <button class="ajustes-tab" type="button" role="tab" aria-selected="false" data-tab-ajustes="nube" id="tabBtnNube" hidden>Nube</button>
+    <button class="ajustes-tab" type="button" role="tab" aria-selected="false" data-tab-ajustes="socios" id="tabBtnSocios" hidden>Socios</button>
+    <button class="ajustes-tab" type="button" role="tab" aria-selected="false" data-tab-ajustes="cuenta" id="tabBtnCuenta" hidden>Mi clave</button>
+    <button class="ajustes-tab" type="button" role="tab" aria-selected="false" data-tab-ajustes="sistema">Sistema</button>
+  </div>
   <div class="panel-cuerpo formulario">
-    <div>
-      <p class="ayuda" id="ajustesUsuarioTexto"></p>
-      <p class="nota" id="estadoNube"></p>
-      <div class="ajustes-acciones">
-        <button class="boton boton-principal" type="button" id="btnSincronizar">Actualizar desde la nube</button>
-        <button class="boton boton-contorno" type="button" id="btnEmparejar">Emparejar archivos pendientes</button>
-        <a class="boton boton-contorno" href="/api/exportar.xlsx">Descargar Excel (.xlsx)</a>
-        <a class="boton boton-contorno" href="/api/copia.json">Copia del catálogo (JSON)</a>
+    <div class="ajustes-panel" data-panel-ajustes="catalogo">
+      <div>
+        <p class="ayuda" id="ajustesUsuarioTexto"></p>
+        <p class="nota" id="estadoNube"></p>
+        <div class="ajustes-acciones">
+          <button class="boton boton-principal" type="button" id="btnSincronizar">Actualizar desde la nube</button>
+          <button class="boton boton-contorno" type="button" id="btnEmparejar">Emparejar archivos pendientes</button>
+          <a class="boton boton-contorno" href="/api/exportar.xlsx">Descargar Excel (.xlsx)</a>
+          <a class="boton boton-contorno" href="/api/copia.json">Copia del catálogo (JSON)</a>
+        </div>
       </div>
-    </div>
 
-    <div class="detalle-seccion" id="seccionOrigen" hidden>
-      <h3 id="origenTitulo">Hoja y carpeta conectadas</h3>
-      <p class="nota" id="origenAyuda">Puedes pegar el enlace completo o solo el ID. Antes de guardar se comprueba el acceso y las columnas sin alterar el catálogo actual.</p>
-      <form class="archivo-form" id="formOrigen">
-        <label class="campo ancho" id="campoOrigenDrive" hidden>
-          <span>ID de unidad (Drive)</span>
-          <input type="text" id="origenDriveId" spellcheck="false" autocomplete="off">
-        </label>
-        <div class="campo ancho">
-          <span id="origenSheetLabel">Hoja de Google Sheets (enlace o ID)</span>
-          <div class="ruta-fila">
-            <input type="text" id="origenSheetId" spellcheck="false" autocomplete="off" required>
-            <a class="boton boton-contorno" id="enlaceAbrirHoja" href="#" target="_blank" rel="noopener" hidden>Abrir</a>
-          </div>
-        </div>
-        <div class="campo ancho">
-          <span id="origenFolderLabel">Carpeta de fotos en Google Drive (enlace o ID)</span>
-          <div class="ruta-fila">
-            <input type="text" id="origenFolderId" spellcheck="false" autocomplete="off" required>
-            <a class="boton boton-contorno" id="enlaceAbrirCarpeta" href="#" target="_blank" rel="noopener" hidden>Abrir</a>
-          </div>
-        </div>
-        <label class="campo ancho">
-          <span>Nombre de la pestaña</span>
-          <input type="text" id="origenSheetName" spellcheck="false" autocomplete="off" placeholder="Catalogo">
-        </label>
-        <p class="nota" id="origenEstado" hidden></p>
-        <p class="error" id="origenError" role="alert" hidden></p>
-        <div class="formulario-acciones">
-          <button class="boton boton-principal" type="submit" id="btnGuardarOrigen">Comprobar y guardar enlaces</button>
-        </div>
-      </form>
-    </div>
-
-    <div class="detalle-seccion" id="seccionImportar" hidden>
-      <h3>Importar el catálogo inicial</h3>
-      <p class="nota" id="importarNota">Selecciona el Excel preparado o el listado original con columnas A:K. Solo se permite importar sobre un catálogo vacío para evitar sobrescribir ediciones.</p>
-      <form class="archivo-form" id="formImportar">
-        <label class="campo ancho">
-          <span>Excel .xlsx</span>
-          <input type="file" name="archivo" id="archivoImportar" accept=".xlsx" required>
-        </label>
-        <div class="formulario-acciones">
-          <button class="boton boton-principal" type="submit" id="btnImportarExcel">Importar Excel</button>
-        </div>
-      </form>
-    </div>
-
-    <div class="detalle-seccion">
-      <h3>Subir carpeta de fotos y documentos</h3>
-      <p class="nota">Selecciona hasta 100 archivos y 32 MB por envío. Se conservan los nombres preparados; las asociaciones ambiguas quedan pendientes de revisar.</p>
-      <form class="archivo-form" id="formArchivos">
-        <label class="campo ancho">
-          <span>Fotos y documentos</span>
-          <input type="file" name="archivos" id="archivoLote" accept=".jpg,.jpeg,.png,.webp,.docx,.pdf,.txt,.md" multiple required>
-        </label>
-        <div class="formulario-acciones">
-          <button class="boton boton-contorno" type="submit" id="btnSubirLote">Subir archivos</button>
-        </div>
-      </form>
-      <pre class="informe-subida" id="informeArchivos" hidden></pre>
-    </div>
-
-    <details class="detalle-seccion salud" id="saludCaja">
-      <summary>
-        <h3>Estado del sistema</h3>
-        <span class="nota" id="saludResumen"></span>
-      </summary>
-      <div id="saludLista"></div>
-      <div class="formulario-acciones ajustes-acciones">
-        <button class="boton boton-contorno" type="button" id="btnSaludRefrescar">Actualizar estado</button>
-      </div>
-    </details>
-
-    <div class="detalle-seccion" id="seccionUsuarios" hidden>
-      <h3>Socios con acceso</h3>
-      <p class="nota">Solo el administrador puede dar de alta, cambiar la contraseña o eliminar socios. Cada cambio en el catálogo queda registrado con el usuario que lo hizo.</p>
-      <div class="usuarios-lista" id="listaUsuarios"></div>
-      <form class="archivo-form" id="formNuevoUsuario">
-        <div class="formulario-rejilla">
-          <label class="campo">
-            <span>Usuario *</span>
-            <input type="text" id="nuevoSocioUsuario" placeholder="ej. maria" autocomplete="off" spellcheck="false" required>
+      <div class="detalle-seccion" id="seccionImportar" hidden>
+        <h3>Importar el catálogo inicial</h3>
+        <p class="nota" id="importarNota">Selecciona el Excel preparado o el listado original con columnas A:K. Solo se permite importar sobre un catálogo vacío para evitar sobrescribir ediciones.</p>
+        <form class="archivo-form" id="formImportar">
+          <label class="campo ancho">
+            <span>Excel .xlsx</span>
+            <input type="file" name="archivo" id="archivoImportar" accept=".xlsx" required>
           </label>
-          <label class="campo">
-            <span>Nombre (opcional)</span>
-            <input type="text" id="nuevoSocioNombre" placeholder="ej. María López" autocomplete="off">
+          <div class="formulario-acciones">
+            <button class="boton boton-principal" type="submit" id="btnImportarExcel">Importar Excel</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="detalle-seccion">
+        <h3>Subir carpeta de fotos y documentos</h3>
+        <p class="nota">Selecciona hasta 100 archivos y 32 MB por envío. Se conservan los nombres preparados; las asociaciones ambiguas quedan pendientes de revisar.</p>
+        <form class="archivo-form" id="formArchivos">
+          <label class="campo ancho">
+            <span>Fotos y documentos</span>
+            <input type="file" name="archivos" id="archivoLote" accept=".jpg,.jpeg,.png,.webp,.docx,.pdf,.txt,.md" multiple required>
+          </label>
+          <div class="formulario-acciones">
+            <button class="boton boton-contorno" type="submit" id="btnSubirLote">Subir archivos</button>
+          </div>
+        </form>
+        <pre class="informe-subida" id="informeArchivos" hidden></pre>
+      </div>
+    </div>
+
+    <div class="ajustes-panel" data-panel-ajustes="nube" hidden>
+      <div class="detalle-seccion detalle-seccion-primera" id="seccionOrigen" hidden>
+        <h3 id="origenTitulo">Hoja y carpeta conectadas</h3>
+        <p class="nota" id="origenAyuda">Puedes pegar el enlace completo o solo el ID. Antes de guardar se comprueba el acceso y las columnas sin alterar el catálogo actual.</p>
+        <form class="archivo-form" id="formOrigen">
+          <label class="campo ancho" id="campoOrigenDrive" hidden>
+            <span>ID de unidad (Drive)</span>
+            <input type="text" id="origenDriveId" spellcheck="false" autocomplete="off">
           </label>
           <div class="campo ancho">
-            <span>Contraseña (mín. 8 caracteres) *</span>
-            <div class="clave-fila">
-              <input type="password" id="nuevoSocioClave" autocomplete="new-password" minlength="8" required>
-              <button class="boton boton-contorno boton-clave" type="button" data-ver-clave="nuevoSocioClave" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+            <span id="origenSheetLabel">Hoja de Google Sheets (enlace o ID)</span>
+            <div class="ruta-fila">
+              <input type="text" id="origenSheetId" spellcheck="false" autocomplete="off" required>
+              <a class="boton boton-contorno" id="enlaceAbrirHoja" href="#" target="_blank" rel="noopener" hidden>Abrir</a>
             </div>
           </div>
-        </div>
-        <p class="error" id="usuariosError" role="alert" hidden></p>
-        <div class="formulario-acciones">
-          <button class="boton boton-principal" type="submit" id="btnCrearSocio">Añadir socio</button>
-        </div>
-      </form>
+          <div class="campo ancho">
+            <span id="origenFolderLabel">Carpeta de fotos en Google Drive (enlace o ID)</span>
+            <div class="ruta-fila">
+              <input type="text" id="origenFolderId" spellcheck="false" autocomplete="off" required>
+              <a class="boton boton-contorno" id="enlaceAbrirCarpeta" href="#" target="_blank" rel="noopener" hidden>Abrir</a>
+            </div>
+          </div>
+          <label class="campo ancho">
+            <span>Nombre de la pestaña</span>
+            <input type="text" id="origenSheetName" spellcheck="false" autocomplete="off" placeholder="Catalogo">
+          </label>
+          <p class="nota" id="origenEstado" hidden></p>
+          <p class="error" id="origenError" role="alert" hidden></p>
+          <div class="formulario-acciones">
+            <button class="boton boton-principal" type="submit" id="btnGuardarOrigen">Comprobar y guardar enlaces</button>
+          </div>
+        </form>
+      </div>
     </div>
 
-    <div class="detalle-seccion" id="seccionMiClave" hidden>
-      <h3>Cambiar mi contraseña</h3>
-      <p class="nota">Tu nueva contraseña debe tener al menos 8 caracteres. Al guardarla se cerrarán tus otras sesiones abiertas.</p>
-      <form class="archivo-form" id="formMiClave">
-        <div class="formulario-rejilla">
-          <div class="campo">
-            <span>Contraseña actual *</span>
-            <div class="clave-fila">
-              <input type="password" id="miClaveActual" autocomplete="current-password" required>
-              <button class="boton boton-contorno boton-clave" type="button" data-ver-clave="miClaveActual" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+    <div class="ajustes-panel" data-panel-ajustes="socios" hidden>
+      <div class="detalle-seccion detalle-seccion-primera" id="seccionUsuarios" hidden>
+        <h3>Socios con acceso</h3>
+        <p class="nota">Solo el administrador puede dar de alta, cambiar la contraseña o eliminar socios. Cada cambio en el catálogo queda registrado con el usuario que lo hizo.</p>
+        <div class="usuarios-lista" id="listaUsuarios"></div>
+        <form class="archivo-form" id="formNuevoUsuario">
+          <div class="formulario-rejilla">
+            <label class="campo">
+              <span>Usuario *</span>
+              <input type="text" id="nuevoSocioUsuario" placeholder="ej. maria" autocomplete="off" spellcheck="false" required>
+            </label>
+            <label class="campo">
+              <span>Nombre (opcional)</span>
+              <input type="text" id="nuevoSocioNombre" placeholder="ej. María López" autocomplete="off">
+            </label>
+            <div class="campo ancho">
+              <span>Contraseña (mín. 8 caracteres) *</span>
+              <div class="clave-fila">
+                <input type="password" id="nuevoSocioClave" autocomplete="new-password" minlength="8" required>
+                <button class="boton boton-contorno boton-clave" type="button" data-ver-clave="nuevoSocioClave" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+              </div>
             </div>
           </div>
-          <div class="campo">
-            <span>Nueva contraseña (mín. 8) *</span>
-            <div class="clave-fila">
-              <input type="password" id="miClaveNueva" autocomplete="new-password" minlength="8" required>
-              <button class="boton boton-contorno boton-clave" type="button" data-ver-clave="miClaveNueva" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
-            </div>
+          <p class="error" id="usuariosError" role="alert" hidden></p>
+          <div class="formulario-acciones">
+            <button class="boton boton-principal" type="submit" id="btnCrearSocio">Añadir socio</button>
           </div>
-        </div>
-        <p class="nota" id="miClaveEstado" hidden></p>
-        <p class="error" id="miClaveError" role="alert" hidden></p>
-        <div class="formulario-acciones">
-          <button class="boton boton-contorno" type="submit" id="btnGuardarMiClave">Guardar contraseña</button>
-        </div>
-      </form>
+        </form>
+      </div>
     </div>
 
-    <div class="detalle-seccion">
-      <h3>Sesión y seguridad</h3>
-      <p class="nota">La copia JSON contiene las fichas y el historial, no las imágenes ni las contraseñas. El administrador principal se configura en el servidor y gestiona las cuentas de socios desde Ajustes.</p>
-      <div class="formulario-acciones ajustes-acciones">
-        <button class="boton boton-peligro" type="button" id="btnSalir">Cerrar sesión</button>
+    <div class="ajustes-panel" data-panel-ajustes="cuenta" hidden>
+      <div class="detalle-seccion detalle-seccion-primera" id="seccionMiClave" hidden>
+        <h3>Cambiar mi contraseña</h3>
+        <p class="nota">Tu nueva contraseña debe tener al menos 8 caracteres. Al guardarla se cerrarán tus otras sesiones abiertas.</p>
+        <form class="archivo-form" id="formMiClave">
+          <div class="formulario-rejilla">
+            <div class="campo">
+              <span>Contraseña actual *</span>
+              <div class="clave-fila">
+                <input type="password" id="miClaveActual" autocomplete="current-password" required>
+                <button class="boton boton-contorno boton-clave" type="button" data-ver-clave="miClaveActual" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+              </div>
+            </div>
+            <div class="campo">
+              <span>Nueva contraseña (mín. 8) *</span>
+              <div class="clave-fila">
+                <input type="password" id="miClaveNueva" autocomplete="new-password" minlength="8" required>
+                <button class="boton boton-contorno boton-clave" type="button" data-ver-clave="miClaveNueva" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+              </div>
+            </div>
+          </div>
+          <p class="nota" id="miClaveEstado" hidden></p>
+          <p class="error" id="miClaveError" role="alert" hidden></p>
+          <div class="formulario-acciones">
+            <button class="boton boton-contorno" type="submit" id="btnGuardarMiClave">Guardar contraseña</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="ajustes-panel" data-panel-ajustes="sistema" hidden>
+      <details class="detalle-seccion detalle-seccion-primera salud" id="saludCaja" open>
+        <summary>
+          <h3>Estado del sistema</h3>
+          <span class="nota" id="saludResumen"></span>
+        </summary>
+        <div id="saludLista"></div>
+        <div class="formulario-acciones ajustes-acciones">
+          <button class="boton boton-contorno" type="button" id="btnSaludRefrescar">Actualizar estado</button>
+        </div>
+      </details>
+
+      <div class="detalle-seccion">
+        <h3>Sesión y seguridad</h3>
+        <p class="nota">La copia JSON contiene las fichas y el historial, no las imágenes ni las contraseñas. El administrador principal se configura en el servidor y gestiona las cuentas de socios desde Ajustes.</p>
+        <div class="formulario-acciones ajustes-acciones">
+          <button class="boton boton-peligro" type="button" id="btnSalir">Cerrar sesión</button>
+        </div>
       </div>
     </div>
   </div>
@@ -441,7 +477,48 @@
   </div>
 </dialog>
 
+<!-- ------------------------------ visor de imagen a pantalla completa ------------------------------ -->
+<dialog class="visor-dialog" id="panelVisor" aria-label="Visor de imagen">
+  <div class="visor-barra">
+    <span class="visor-titulo" id="visorTitulo"></span>
+    <div class="visor-controles">
+      <button class="visor-btn" type="button" id="btnVisorZoom" aria-pressed="false">Ampliar</button>
+      <button class="visor-btn" type="button" id="btnVisorAnt" aria-label="Imagen anterior" hidden>‹</button>
+      <button class="visor-btn" type="button" id="btnVisorSig" aria-label="Imagen siguiente" hidden>›</button>
+      <button class="visor-btn visor-cerrar" type="button" id="btnVisorCerrar" aria-label="Cerrar visor">×</button>
+    </div>
+  </div>
+  <div class="visor-lienzo" id="visorLienzo">
+    <img id="visorImg" alt="">
+  </div>
+</dialog>
+
+<!-- ------------------------------ modal propio de confirmación / entrada ------------------------------ -->
+<dialog class="panel panel-pequeno" id="panelModal">
+  <div class="panel-cabecera">
+    <p class="panel-etiqueta" id="modalTitulo">Confirmar</p>
+    <button class="cerrar" type="button" id="btnModalCerrar" aria-label="Cerrar">×</button>
+  </div>
+  <form class="panel-cuerpo formulario" id="formModal">
+    <p class="ayuda" id="modalMensaje"></p>
+    <div class="campo ancho" id="modalCampoCaja" hidden>
+      <span id="modalCampoEtiqueta">Contraseña</span>
+      <div class="clave-fila">
+        <input type="password" id="modalInput" autocomplete="new-password">
+        <button class="boton boton-contorno boton-clave" type="button" data-ver-clave="modalInput" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+      </div>
+    </div>
+    <p class="error" id="modalError" role="alert" hidden></p>
+    <div class="formulario-acciones">
+      <button class="boton boton-contorno" type="button" id="btnModalCancelar">Cancelar</button>
+      <button class="boton boton-principal" type="submit" id="btnModalAceptar">Aceptar</button>
+    </div>
+  </form>
+</dialog>
+
 <datalist id="listaSignaturas"></datalist>
+
+<button class="boton-arriba" id="btnArriba" type="button" aria-label="Volver arriba" title="Volver arriba" hidden>↑</button>
 
 <div class="aviso-catalogo" id="avisoCatalogo" hidden>
   <span class="aviso-catalogo-punto"></span>

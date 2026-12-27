@@ -8,10 +8,17 @@
   const $$ = (sel, raiz) => Array.from((raiz || document).querySelectorAll(sel));
   const LOTE = 60;
 
+  const leerPref = (k, def) => { try { return localStorage.getItem(k) || def; } catch { return def; } };
+  const guardarPref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* modo privado */ } };
+
   const estado = {
     libros: [],
+    ultimaLista: [],
     sesion: { logueado: false, usuario: '', proveedor: '', independiente: true, ultimaSincronizacion: '', error: '' },
     filtros: { texto: '', estado: '', signatura: '', editorial: '', orden: 'titulo', soloPortada: false },
+    vista: leerPref('manantial-vista', 'rejilla') === 'lista' ? 'lista' : 'rejilla',
+    tema: leerPref('manantial-tema', 'claro') === 'oscuro' ? 'oscuro' : 'claro',
+    tabAjustes: 'catalogo',
     visibles: LOTE,
     detalleId: null,
     imagenActiva: 0,
@@ -73,7 +80,111 @@
     return datos;
   }
 
+  /* ------------------------------------------------------------ tema y modales */
+  function aplicarTema(tema) {
+    estado.tema = tema === 'oscuro' ? 'oscuro' : 'claro';
+    document.documentElement.dataset.tema = estado.tema;
+    guardarPref('manantial-tema', estado.tema);
+    const btn = $('#btnTema');
+    if (btn) btn.setAttribute('aria-label', estado.tema === 'oscuro' ? 'Activar modo claro' : 'Activar modo oscuro');
+    const meta = $('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', estado.tema === 'oscuro' ? '#121A22' : '#4C6E87');
+  }
+
+  let modalResolver = null;
+  let modalModo = 'confirm';
+  let modalMinimo = 0;
+
+  function cerrarModal(valor) {
+    const dlg = $('#panelModal');
+    const res = modalResolver;
+    modalResolver = null;
+    if (dlg.open) dlg.close();
+    if (res) res(valor);
+  }
+
+  function confirmarModal({ titulo = 'Confirmar', mensaje = '', textoAceptar = 'Confirmar', peligro = false }) {
+    return new Promise((resolve) => {
+      modalResolver = resolve;
+      modalModo = 'confirm';
+      modalMinimo = 0;
+      $('#modalTitulo').textContent = titulo;
+      $('#modalMensaje').textContent = mensaje;
+      $('#modalCampoCaja').hidden = true;
+      $('#modalInput').required = false;
+      $('#modalError').hidden = true;
+      const btn = $('#btnModalAceptar');
+      btn.textContent = textoAceptar;
+      btn.className = 'boton ' + (peligro ? 'boton-peligro' : 'boton-principal');
+      $('#panelModal').showModal();
+      setTimeout(() => btn.focus(), 30);
+    });
+  }
+
+  function pedirClaveModal({ titulo = 'Cambiar contraseña', mensaje = '', etiqueta = 'Nueva contraseña (mín. 8 caracteres)', minimo = 8 }) {
+    return new Promise((resolve) => {
+      modalResolver = resolve;
+      modalModo = 'prompt';
+      modalMinimo = minimo;
+      $('#modalTitulo').textContent = titulo;
+      $('#modalMensaje').textContent = mensaje;
+      $('#modalCampoEtiqueta').textContent = etiqueta;
+      $('#modalCampoCaja').hidden = false;
+      const inp = $('#modalInput');
+      inp.value = '';
+      inp.type = 'password';
+      inp.required = true;
+      const btnVer = $('[data-ver-clave="modalInput"]');
+      if (btnVer) {
+        btnVer.textContent = 'Mostrar';
+        btnVer.setAttribute('aria-pressed', 'false');
+        btnVer.setAttribute('aria-label', 'Mostrar contraseña');
+      }
+      $('#modalError').hidden = true;
+      const btn = $('#btnModalAceptar');
+      btn.textContent = 'Guardar';
+      btn.className = 'boton boton-principal';
+      $('#panelModal').showModal();
+      setTimeout(() => inp.focus(), 30);
+    });
+  }
+
   /* ------------------------------------------------------------ tarjeta */
+  const CLASE_CUBIERTA = {
+    novela: 'cubierta-cat-novela',
+    poesia: 'cubierta-cat-poesia',
+    teatro: 'cubierta-cat-teatro',
+    ensayo: 'cubierta-cat-ensayo',
+    biografia: 'cubierta-cat-biografia',
+    relato: 'cubierta-cat-relato',
+    autoayuda: 'cubierta-cat-autoayuda',
+    'no ficcion': 'cubierta-cat-no-ficcion',
+    otros: 'cubierta-cat-otros'
+  };
+
+  function cubiertaTipograficaHTML(l) {
+    const cat = norm(l.signatura);
+    const cls = CLASE_CUBIERTA[cat] || 'cubierta-cat-otros';
+    return '<span class="tarjeta-sinPortada ' + cls + '">' +
+      '<span class="cubierta-etiqueta">' + escap(l.signatura || 'Biblioteca') + '</span>' +
+      '<span class="cubierta-titulo">' + escap(l.titulo) + '</span>' +
+      '<span class="cubierta-autor">' + escap(l.autor || l.editorial || 'Manantial de Libros') + '</span>' +
+    '</span>';
+  }
+
+  function pintarEsqueletos() {
+    const rej = $('#rejilla');
+    if (!rej || estado.libros.length) return;
+    rej.classList.toggle('vista-lista', false);
+    rej.innerHTML = Array.from({ length: 12 }, () =>
+      '<div class="tarjeta-esqueleto" aria-hidden="true">' +
+        '<div class="esq-bloque esq-portada"></div>' +
+        '<div class="esq-bloque esq-linea"></div>' +
+        '<div class="esq-bloque esq-linea-corta"></div>' +
+      '</div>'
+    ).join('');
+  }
+
   function tarjetaHTML(l) {
     const portada = (l.portadas && l.portadas.length) ? l.portadas[0] : null;
     const claseInsignia = 'insignia insignia-' + (l.estado || 'vacia');
@@ -84,7 +195,7 @@
         <span class="tarjeta-portada">
           ${portada
             ? `<img src="${img(portada)}" data-fallback="${urlMedia('img', portada)}" alt="Portada de ${escap(l.titulo)}" loading="lazy">`
-            : `<span class="tarjeta-sinPortada"><img src="/assets/img/logo-libros.png" alt=""><small>Sin portada</small></span>`}
+            : cubiertaTipograficaHTML(l)}
           <span class="${claseInsignia}"><i></i>${escap(ETIQUETA_ESTADO[l.estado] || l.estado)}</span>
         </span>
         <span class="tarjeta-texto">
@@ -92,6 +203,7 @@
           ${l.autor ? `<span class="tarjeta-autor">${escap(l.autor)}</span>` : ''}
           ${pie ? `<span class="tarjeta-pie">${escap(pie)}</span>` : ''}
         </span>
+        <span class="${claseInsignia} tarjeta-estado-lista"><i></i>${escap(ETIQUETA_ESTADO[l.estado] || l.estado)}</span>
       </button>`;
   }
 
@@ -125,10 +237,59 @@
     return lista;
   }
 
+  function hayFiltrosActivos() {
+    const f = estado.filtros;
+    return Boolean(f.texto.trim() || f.estado || f.signatura || f.editorial || f.soloPortada);
+  }
+
+  function pintarChipsFiltros() {
+    const caja = $('#chipsFiltros');
+    if (!caja) return;
+    const f = estado.filtros;
+    const chips = [];
+    if (f.texto.trim()) chips.push(['texto', 'Búsqueda: «' + f.texto.trim() + '»']);
+    if (f.estado) chips.push(['estado', 'Estado: ' + f.estado]);
+    if (f.signatura) chips.push(['signatura', 'Categoría: ' + f.signatura]);
+    if (f.editorial) chips.push(['editorial', 'Editorial: ' + f.editorial]);
+    if (f.soloPortada) chips.push(['soloPortada', 'Solo con portada']);
+    caja.hidden = !chips.length;
+    if (!chips.length) { caja.innerHTML = ''; return; }
+    caja.innerHTML = chips.map(([k, txt]) =>
+      '<button type="button" class="chip-filtro" data-quitar-filtro="' + k + '">' + escap(txt) + ' <span aria-hidden="true">×</span></button>'
+    ).join('') + '<button type="button" class="chip-limpiar" data-limpiar-filtros="1">Limpiar todo</button>';
+  }
+
+  function limpiarFiltros() {
+    estado.filtros.texto = '';
+    estado.filtros.estado = '';
+    estado.filtros.signatura = '';
+    estado.filtros.editorial = '';
+    estado.filtros.soloPortada = false;
+    $('#campoBuscar').value = '';
+    $('#btnLimpiar').hidden = true;
+    $$('.pildora').forEach((p) => p.classList.toggle('activa', p.dataset.estado === ''));
+    $('#selSignatura').value = '';
+    $('#selEditorial').value = '';
+    $('#chkPortada').checked = false;
+    pintar(true);
+  }
+
+  function aplicarVista(vista) {
+    estado.vista = vista === 'lista' ? 'lista' : 'rejilla';
+    guardarPref('manantial-vista', estado.vista);
+    $('#rejilla').classList.toggle('vista-lista', estado.vista === 'lista');
+    $('#btnVistaRejilla').classList.toggle('activa', estado.vista === 'rejilla');
+    $('#btnVistaRejilla').setAttribute('aria-pressed', estado.vista === 'rejilla' ? 'true' : 'false');
+    $('#btnVistaLista').classList.toggle('activa', estado.vista === 'lista');
+    $('#btnVistaLista').setAttribute('aria-pressed', estado.vista === 'lista' ? 'true' : 'false');
+  }
+
   function pintar(desdeCero) {
     if (desdeCero) estado.visibles = LOTE;
     const lista = filtra();
+    estado.ultimaLista = lista;
     const trozo = lista.slice(0, estado.visibles);
+    $('#rejilla').classList.toggle('vista-lista', estado.vista === 'lista');
     $('#rejilla').innerHTML = trozo.map(tarjetaHTML).join('');
     $('#vacio').hidden = lista.length > 0;
     $('#btnMas').hidden = lista.length <= estado.visibles;
@@ -136,6 +297,9 @@
       ? lista.length.toLocaleString('es-ES') + (lista.length === 1 ? ' libro' : ' libros')
         + (lista.length > estado.visibles ? ' · mostrando ' + trozo.length : '')
       : '';
+    const port = $('#portada');
+    if (port) port.classList.toggle('con-filtros', hayFiltrosActivos());
+    pintarChipsFiltros();
   }
 
   function pintarPortadaDatos() {
@@ -211,11 +375,24 @@
     const activa = imagenes[estado.imagenActiva] || imagenes[0];
     const socio = estado.sesion.logueado;
 
+    const posIdx = estado.ultimaLista.findIndex((x) => x.id === l.id);
+    const nav = $('#detNav');
+    if (nav) {
+      if (posIdx >= 0 && estado.ultimaLista.length > 1) {
+        nav.hidden = false;
+        $('#detPosicion').textContent = (posIdx + 1) + ' / ' + estado.ultimaLista.length;
+        $('#btnDetalleAnt').disabled = posIdx === 0;
+        $('#btnDetalleSig').disabled = posIdx >= estado.ultimaLista.length - 1;
+      } else {
+        nav.hidden = true;
+      }
+    }
+
     const meta = [
-      l.autor ? ['Autor', l.autor] : null,
-      l.editorial ? ['Editorial', l.editorial] : null,
-      l.signatura ? ['Categoría', l.signatura] : null,
-      tieneEstanteria(l) ? ['Ubicación', ubicacion(l)] : null,
+      l.autor ? ['Autor', l.autor, 'autor', l.autor] : null,
+      l.editorial ? ['Editorial', l.editorial, 'editorial', l.editorial] : null,
+      l.signatura ? ['Categoría', l.signatura, 'signatura', l.signatura] : null,
+      tieneEstanteria(l) ? ['Ubicación', ubicacion(l), 'estanteria', String(l.estanteria)] : null,
       l.paginas ? ['Páginas', l.paginas] : null,
       l.genero ? ['Género', l.genero] : null,
       l.fechaPublicacion ? ['Publicación', l.fechaPublicacion] : null,
@@ -228,10 +405,10 @@
     $('#detCuerpo').innerHTML = `
       <div class="detalle">
         <div class="detalle-imagenes">
-          <div class="detalle-principal">
+          <div class="detalle-principal${activa ? ' ampliable' : ''}" id="detPrincipal">
             ${activa
-              ? `<img id="detImagen" src="${urlMedia('img', activa.nombre)}" data-fallback="${img(activa.nombre)}" alt="${escap(activa.tipo)} de ${escap(l.titulo)}">`
-              : `<span class="tarjeta-sinPortada"><img src="/assets/img/logo-libros.png" alt=""><small>Sin imágenes</small></span>`}
+              ? `<img id="detImagen" src="${urlMedia('img', activa.nombre)}" data-fallback="${img(activa.nombre)}" alt="${escap(activa.tipo)} de ${escap(l.titulo)}"><span class="detalle-zoom-pista">Ampliar</span>`
+              : cubiertaTipograficaHTML(l)}
           </div>
           <div class="detalle-miniaturas" id="detMiniaturas">
             ${imagenes.map((im, i) => `
@@ -240,15 +417,18 @@
                 ${socio ? `<span class="quitar" data-quitar="${escap(im.nombre)}" title="Quitar imagen">×</span>` : ''}
               </button>`).join('')}
           </div>
-          <p class="nota">${imagenes.length ? imagenes.length + ' imagen(es) disponibles' : 'Este libro todavía no tiene foto'}</p>
+          <p class="nota">${imagenes.length ? imagenes.length + ' imagen(es) · toca la imagen para ampliar' : 'Este libro todavía no tiene foto'}</p>
         </div>
 
         <div class="detalle-info">
           <h2>${escap(l.titulo)}</h2>
-          ${l.autor ? `<p class="detalle-autor">${escap(l.autor)}</p>` : ''}
+          ${l.autor ? `<p class="detalle-autor"><button type="button" class="detalle-enlace-filtro" data-filtrar-autor="${escap(l.autor)}" title="Ver más libros de ${escap(l.autor)}">${escap(l.autor)}</button></p>` : ''}
           <p class="estado-linea"><span class="insignia insignia-${l.estado || 'vacia'}"><i></i>${escap(ETIQUETA_ESTADO[l.estado] || l.estado)}</span></p>
 
-          ${meta.length ? `<dl class="detalle-meta">${meta.map(([k, v]) => `<div><dt>${escap(k)}</dt><dd>${escap(v)}</dd></div>`).join('')}</dl>` : ''}
+          ${meta.length ? `<dl class="detalle-meta">${meta.map(([k, v, fk, fv]) =>
+            `<div><dt>${escap(k)}</dt><dd>${fk
+              ? `<button type="button" class="detalle-enlace-filtro" data-filtrar-${fk}="${escap(fv)}">${escap(v)}</button>`
+              : escap(v)}</dd></div>`).join('')}</dl>` : ''}
           ${l.sinopsis ? `<p class="detalle-sinopsis">${escap(l.sinopsis)}</p>` : '<p class="detalle-sinopsis nota">Sin sinopsis todavía.</p>'}
           <div class="detalle-seccion">
             <h3>Observaciones</h3>
@@ -279,6 +459,40 @@
           </div>
         </div>
       </div>`;
+  }
+
+  function pintarVisor() {
+    const l = estado.libros.find((x) => x.id === estado.detalleId);
+    if (!l) return;
+    const imagenes = imagenesDe(l);
+    if (!imagenes.length) { $('#panelVisor').close(); return; }
+    if (estado.imagenActiva >= imagenes.length) estado.imagenActiva = 0;
+    const im = imagenes[estado.imagenActiva];
+    $('#visorTitulo').textContent = l.titulo + ' · ' + im.tipo + (imagenes.length > 1 ? ' (' + (estado.imagenActiva + 1) + '/' + imagenes.length + ')' : '');
+    const elImg = $('#visorImg');
+    elImg.src = urlMedia('img', im.nombre);
+    elImg.dataset.fallback = img(im.nombre);
+    elImg.alt = im.tipo + ' de ' + l.titulo;
+    $('#btnVisorAnt').hidden = imagenes.length < 2;
+    $('#btnVisorSig').hidden = imagenes.length < 2;
+    $('#visorLienzo').classList.remove('zoom');
+    $('#btnVisorZoom').setAttribute('aria-pressed', 'false');
+    $('#btnVisorZoom').textContent = 'Ampliar';
+  }
+
+  function abrirVisor() {
+    const l = estado.libros.find((x) => x.id === estado.detalleId);
+    if (!l || !imagenesDe(l).length) return;
+    pintarVisor();
+    const dlg = $('#panelVisor');
+    if (!dlg.open) dlg.showModal();
+  }
+
+  function navegarDetalle(delta) {
+    const posIdx = estado.ultimaLista.findIndex((x) => x.id === estado.detalleId);
+    if (posIdx < 0) return;
+    const next = estado.ultimaLista[posIdx + delta];
+    if (next) abrirDetalle(next.id);
   }
 
   function editorFicha(l) {
@@ -366,6 +580,20 @@
     if (estado.libros.length || s.proveedor) pintarPortadaDatos();
   }
 
+  function activarTabAjustes(tab) {
+    const btn = $('[data-tab-ajustes="' + tab + '"]');
+    const elegido = (btn && !btn.hidden) ? tab : 'catalogo';
+    estado.tabAjustes = elegido;
+    $$('[data-tab-ajustes]').forEach((b) => {
+      const activo = b.dataset.tabAjustes === elegido;
+      b.classList.toggle('activa', activo);
+      b.setAttribute('aria-selected', activo ? 'true' : 'false');
+    });
+    $$('[data-panel-ajustes]').forEach((p) => {
+      p.hidden = p.dataset.panelAjustes !== elegido;
+    });
+  }
+
   function pintarAjustes() {
     const s = estado.sesion;
     const etiquetaRol = s.esAdmin ? 'administrador' : 'socio';
@@ -377,12 +605,15 @@
     $('#seccionImportar').hidden = !s.independiente;
     $('#seccionUsuarios').hidden = !s.esAdmin;
     $('#seccionMiClave').hidden = !(s.logueado && !s.principal);
+    $('#tabBtnSocios').hidden = !s.esAdmin;
+    $('#tabBtnCuenta').hidden = !(s.logueado && !s.principal);
     const tieneLibros = estado.libros.length > 0;
     $('#btnImportarExcel').disabled = tieneLibros;
     $('#archivoImportar').disabled = tieneLibros;
     $('#importarNota').textContent = tieneLibros
       ? 'El catálogo ya tiene ' + estado.libros.length.toLocaleString('es-ES') + ' libros. La importación inicial solo se habilita con el catálogo vacío para proteger las ediciones.'
       : 'Selecciona el Excel preparado (manantial-nube.xlsx) o el listado original con columnas A:K.';
+    activarTabAjustes(estado.tabAjustes);
   }
 
   function pintarUsuarios(lista) {
@@ -423,8 +654,15 @@
   function pintarOrigen(o) {
     origenActual = o;
     const caja = $('#seccionOrigen');
-    if (!o || !o.editable) { caja.hidden = true; return; }
+    const tabBtn = $('#tabBtnNube');
+    if (!o || !o.editable) {
+      caja.hidden = true;
+      if (tabBtn) tabBtn.hidden = true;
+      if (estado.tabAjustes === 'nube') activarTabAjustes('catalogo');
+      return;
+    }
     caja.hidden = false;
+    if (tabBtn) tabBtn.hidden = false;
     $('#origenError').hidden = true;
     const esGoogle = o.tipo === 'google';
     $('#origenTitulo').textContent = esGoogle ? 'Hoja de Google Sheets y carpeta de Drive' : 'Excel y carpeta de Microsoft 365';
@@ -464,6 +702,7 @@
   }
 
   function abrirAjustes() {
+    estado.tabAjustes = 'catalogo';
     pintarAjustes();
     $('#origenEstado').hidden = true;
     $('#origenError').hidden = true;
@@ -1064,6 +1303,102 @@
     $('#chkPortada').addEventListener('change', (e) => { estado.filtros.soloPortada = e.target.checked; pintar(true); });
     $('#btnMas').addEventListener('click', () => { estado.visibles += LOTE; pintar(false); });
 
+    // Tema claro / oscuro y vista Portadas / Lista
+    $('#btnTema').addEventListener('click', () => aplicarTema(estado.tema === 'oscuro' ? 'claro' : 'oscuro'));
+    $('#btnVistaRejilla').addEventListener('click', () => aplicarVista('rejilla'));
+    $('#btnVistaLista').addEventListener('click', () => aplicarVista('lista'));
+
+    // Chips de filtros activos
+    $('#chipsFiltros').addEventListener('click', (e) => {
+      if (e.target.closest('[data-limpiar-filtros]')) { limpiarFiltros(); return; }
+      const chip = e.target.closest('[data-quitar-filtro]');
+      if (!chip) return;
+      const k = chip.dataset.quitarFiltro;
+      if (k === 'texto') { estado.filtros.texto = ''; $('#campoBuscar').value = ''; $('#btnLimpiar').hidden = true; }
+      else if (k === 'estado') { estado.filtros.estado = ''; $$('.pildora').forEach((p) => p.classList.toggle('activa', p.dataset.estado === '')); }
+      else if (k === 'signatura') { estado.filtros.signatura = ''; $('#selSignatura').value = ''; }
+      else if (k === 'editorial') { estado.filtros.editorial = ''; $('#selEditorial').value = ''; }
+      else if (k === 'soloPortada') { estado.filtros.soloPortada = false; $('#chkPortada').checked = false; }
+      pintar(true);
+    });
+
+    // Botón volver arriba
+    const btnArriba = $('#btnArriba');
+    window.addEventListener('scroll', () => {
+      btnArriba.hidden = window.scrollY < 480;
+    }, { passive: true });
+    btnArriba.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+
+    // Modal propio de confirmación / contraseña
+    $('#btnModalCancelar').addEventListener('click', () => cerrarModal(modalModo === 'prompt' ? null : false));
+    $('#btnModalCerrar').addEventListener('click', () => cerrarModal(modalModo === 'prompt' ? null : false));
+    $('#panelModal').addEventListener('close', () => {
+      if (modalResolver) {
+        const res = modalResolver;
+        modalResolver = null;
+        res(modalModo === 'prompt' ? null : false);
+      }
+    });
+    $('#formModal').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (modalModo === 'prompt') {
+        const val = $('#modalInput').value;
+        if (val.length < modalMinimo) {
+          $('#modalError').textContent = 'Debe tener al menos ' + modalMinimo + ' caracteres.';
+          $('#modalError').hidden = false;
+          $('#modalInput').focus();
+          return;
+        }
+        cerrarModal(val);
+      } else {
+        cerrarModal(true);
+      }
+    });
+
+    // Pestañas de Ajustes
+    $$('[data-tab-ajustes]').forEach((b) => b.addEventListener('click', () => activarTabAjustes(b.dataset.tabAjustes)));
+
+    // Navegación, copiar enlace y visor de imagen en la ficha
+    $('#btnDetalleAnt').addEventListener('click', () => navegarDetalle(-1));
+    $('#btnDetalleSig').addEventListener('click', () => navegarDetalle(1));
+    $('#btnCopiarEnlace').addEventListener('click', async () => {
+      if (!estado.detalleId) return;
+      const enlace = location.origin + '/#libro/' + encodeURIComponent(estado.detalleId);
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(enlace);
+          toast('Enlace copiado');
+        } else {
+          toast(enlace);
+        }
+      } catch {
+        toast('No se pudo copiar automáticamente');
+      }
+    });
+    const alternarZoomVisor = () => {
+      const lienzo = $('#visorLienzo');
+      const zoom = lienzo.classList.toggle('zoom');
+      $('#btnVisorZoom').setAttribute('aria-pressed', zoom ? 'true' : 'false');
+      $('#btnVisorZoom').textContent = zoom ? 'Ajustar' : 'Ampliar';
+    };
+    $('#btnVisorZoom').addEventListener('click', alternarZoomVisor);
+    $('#visorImg').addEventListener('click', alternarZoomVisor);
+    $('#btnVisorCerrar').addEventListener('click', () => $('#panelVisor').close());
+    $('#btnVisorAnt').addEventListener('click', () => {
+      const l = estado.libros.find((x) => x.id === estado.detalleId);
+      const imgs = l ? imagenesDe(l) : [];
+      if (imgs.length < 2) return;
+      estado.imagenActiva = (estado.imagenActiva - 1 + imgs.length) % imgs.length;
+      pintarVisor(); pintarDetalle();
+    });
+    $('#btnVisorSig').addEventListener('click', () => {
+      const l = estado.libros.find((x) => x.id === estado.detalleId);
+      const imgs = l ? imagenesDe(l) : [];
+      if (imgs.length < 2) return;
+      estado.imagenActiva = (estado.imagenActiva + 1) % imgs.length;
+      pintarVisor(); pintarDetalle();
+    });
+
     document.addEventListener('click', (e) => {
       const t = e.target.closest('.tarjeta');
       if (t) { abrirDetalle(t.dataset.id); return; }
@@ -1087,9 +1422,15 @@
       if (quitar) {
         e.preventDefault(); e.stopPropagation();
         const avisoPapelera = estado.sesion.independiente
-          ? '¿Eliminar la imagen «' + quitar.dataset.quitar + '»? Se moverá a la papelera del servidor (podrás recuperarla desde el Historial con Deshacer). ¿Estás seguro?'
-          : '¿Eliminar la imagen «' + quitar.dataset.quitar + '»? Se quitará de la ficha y se enviará a la papelera de ' + (estado.sesion.proveedor || 'la nube') + ' (podrás recuperarla desde el Historial con Deshacer). ¿Estás seguro?';
-        if (!confirm(avisoPapelera)) return;
+          ? 'Se quitará «' + quitar.dataset.quitar + '» de la ficha y se moverá a la papelera del servidor. Podrás recuperarla desde el Historial con Deshacer.'
+          : 'Se quitará «' + quitar.dataset.quitar + '» de la ficha y se enviará a la papelera de ' + (estado.sesion.proveedor || 'la nube') + '. Podrás recuperarla desde el Historial con Deshacer.';
+        const ok = await confirmarModal({
+          titulo: 'Quitar imagen',
+          mensaje: avisoPapelera,
+          textoAceptar: 'Enviar a la papelera',
+          peligro: true
+        });
+        if (!ok) return;
         try {
           await quitarMedia(l.id, quitar.dataset.quitar);
           estado.imagenActiva = 0;
@@ -1101,6 +1442,50 @@
 
       const mini = e.target.closest('[data-indice]');
       if (mini) { estado.imagenActiva = Number(mini.dataset.indice); pintarDetalle(); return; }
+
+      if (e.target.closest('#detPrincipal.ampliable')) { abrirVisor(); return; }
+
+      const fAutor = e.target.closest('[data-filtrar-autor]');
+      if (fAutor) {
+        cerrarDetalle();
+        limpiarFiltros();
+        estado.filtros.texto = fAutor.dataset.filtrarAutor;
+        $('#campoBuscar').value = fAutor.dataset.filtrarAutor;
+        $('#btnLimpiar').hidden = false;
+        pintar(true);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      const fSig = e.target.closest('[data-filtrar-signatura]');
+      if (fSig) {
+        cerrarDetalle();
+        limpiarFiltros();
+        estado.filtros.signatura = fSig.dataset.filtrarSignatura;
+        $('#selSignatura').value = fSig.dataset.filtrarSignatura;
+        pintar(true);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      const fEd = e.target.closest('[data-filtrar-editorial]');
+      if (fEd) {
+        cerrarDetalle();
+        limpiarFiltros();
+        estado.filtros.editorial = fEd.dataset.filtrarEditorial;
+        $('#selEditorial').value = fEd.dataset.filtrarEditorial;
+        pintar(true);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      const fEst = e.target.closest('[data-filtrar-estanteria]');
+      if (fEst) {
+        const est = fEst.dataset.filtrarEstanteria;
+        cerrarDetalle();
+        mapaEstado.set(est, true);
+        abrirMapa();
+        const objetivo = $('#mapaEstantes [data-est="' + CSS.escape(est) + '"]');
+        if (objetivo) objetivo.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
 
       const botonEstado = e.target.closest('.estados button');
       if (botonEstado) {
@@ -1386,9 +1771,12 @@
       const btnClave = e.target.closest('[data-clave-usuario]');
       if (btnClave) {
         const u = btnClave.dataset.claveUsuario;
-        const nueva = prompt('Nueva contraseña para «' + u + '» (mínimo 8 caracteres):');
+        const nueva = await pedirClaveModal({
+          titulo: 'Cambiar contraseña de «' + u + '»',
+          mensaje: 'Introduce la nueva contraseña para este socio. Sus sesiones abiertas se cerrarán al guardarla.',
+          minimo: 8
+        });
         if (nueva === null) return;
-        if (nueva.length < 8) { toast('La contraseña debe tener al menos 8 caracteres.', true); return; }
         btnClave.disabled = true;
         try {
           const data = await api('/api/usuarios/' + encodeURIComponent(u), {
@@ -1407,7 +1795,13 @@
       const btnBorrar = e.target.closest('[data-borrar-usuario]');
       if (btnBorrar) {
         const u = btnBorrar.dataset.borrarUsuario;
-        if (!confirm('¿Eliminar el acceso del socio «' + u + '»? Se cerrará su sesión de inmediato.')) return;
+        const ok = await confirmarModal({
+          titulo: 'Eliminar socio',
+          mensaje: '¿Eliminar el acceso del socio «' + u + '»? Se cerrará su sesión de inmediato.',
+          textoAceptar: 'Eliminar socio',
+          peligro: true
+        });
+        if (!ok) return;
         btnBorrar.disabled = true;
         try {
           const data = await api('/api/usuarios/' + encodeURIComponent(u), { method: 'DELETE' });
@@ -1468,7 +1862,12 @@
       const boton = e.target.closest('[data-deshacer]');
       if (boton) {
         e.stopPropagation();
-        if (!confirm('¿Deshacer este cambio?')) return;
+        const ok = await confirmarModal({
+          titulo: 'Deshacer cambio',
+          mensaje: 'Se restaurará el valor anterior de este libro (y su archivo en la papelera si correspondía).',
+          textoAceptar: 'Deshacer cambio'
+        });
+        if (!ok) return;
         boton.disabled = true;
         try {
           await api('/api/historial/deshacer', {
@@ -1627,9 +2026,17 @@
     $$('[data-cerrar]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
     $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && $('#panelDetalle').open) cerrarDetalle();
+      if (e.key === 'Escape' && $('#panelDetalle').open && !$('#panelVisor').open && !$('#panelModal').open) cerrarDetalle();
       const tag = document.activeElement ? document.activeElement.tagName : '';
       const enCampo = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (!enCampo && $('#panelVisor').open) {
+        if (e.key === 'ArrowLeft') { e.preventDefault(); $('#btnVisorAnt').click(); return; }
+        if (e.key === 'ArrowRight') { e.preventDefault(); $('#btnVisorSig').click(); return; }
+      }
+      if (!enCampo && $('#panelDetalle').open && !$('#panelVisor').open && !$('#panelModal').open) {
+        if (e.key === 'ArrowLeft') { e.preventDefault(); navegarDetalle(-1); return; }
+        if (e.key === 'ArrowRight') { e.preventDefault(); navegarDetalle(1); return; }
+      }
       const hayDialogo = !!document.querySelector('dialog[open]');
       if (e.key === '/' && !enCampo && !hayDialogo) { e.preventDefault(); $('#campoBuscar').focus(); }
     });
@@ -1641,6 +2048,9 @@
 
   /* ------------------------------------------------------------ inicio */
   (async function iniciar() {
+    aplicarTema(estado.tema);
+    aplicarVista(estado.vista);
+    pintarEsqueletos();
     conectar();
     await cargarSesion();
     try { await cargarLibros(); } catch (e) { toast('No se pudo cargar el catálogo: ' + e.message, true); }
