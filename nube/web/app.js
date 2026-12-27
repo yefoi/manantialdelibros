@@ -210,6 +210,26 @@
   }
 
   /* ------------------------------------------------------------ filtrado */
+  function fechaISO(raw) {
+    const f = String(raw || '').trim();
+    let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(f);
+    if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+    m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(f);
+    if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+    return '';
+  }
+
+  function mapaRecientes() {
+    const info = new Map();
+    let ultimaFechaVista = '';
+    estado.libros.forEach((l, i) => {
+      const f = fechaISO(l.fechaEntrada);
+      if (f && f > ultimaFechaVista) ultimaFechaVista = f;
+      info.set(l.id, { fecha: f || ultimaFechaVista, orden: i });
+    });
+    return info;
+  }
+
   function filtra() {
     const f = estado.filtros;
     const texto = norm(f.texto);
@@ -226,6 +246,7 @@
       return true;
     });
 
+    const recMap = f.orden === 'recientes' ? mapaRecientes() : null;
     const cmp = {
       titulo: (a, b) => claveTitulo(a.titulo).localeCompare(claveTitulo(b.titulo), 'es'),
       autor: (a, b) => String(a.autor || 'zzz').localeCompare(String(b.autor || 'zzz'), 'es'),
@@ -233,7 +254,11 @@
         claveTitulo(a.titulo).localeCompare(claveTitulo(b.titulo), 'es'),
       estanteria: (a, b) => claveEstante(a).localeCompare(claveEstante(b), 'es'),
       listado: () => 0,
-      recientes: (a, b) => String(b.fechaEntrada || '').localeCompare(String(a.fechaEntrada || ''))
+      recientes: (a, b) => {
+        const ia = recMap.get(a.id) || { fecha: '', orden: -1 };
+        const ib = recMap.get(b.id) || { fecha: '', orden: -1 };
+        return ib.fecha.localeCompare(ia.fecha) || (ib.orden - ia.orden);
+      }
     }[f.orden];
     if (cmp) lista.sort(cmp);
     return lista;
@@ -318,25 +343,13 @@
     $('#pieNota').textContent = 'Catálogo con ' + libs.length.toLocaleString('es-ES') + ' libros' + prov + '.';
     const boxUlt = $('#ultimoLibro');
     if (boxUlt) {
-      const aISO = (raw) => {
-        const f = String(raw || '').trim();
-        let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(f);
-        if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
-        m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(f);
-        if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
-        return '';
-      };
-      let porFecha = null;
-      let mejorFecha = '';
-      for (const l of libs) {
-        const iso = aISO(l.fechaEntrada);
-        if (iso && (!porFecha || iso >= mejorFecha)) { mejorFecha = iso; porFecha = l; }
-      }
-      const ultimaFila = libs.length ? libs[libs.length - 1] : null;
-      const fechaUltimaFila = ultimaFila ? aISO(ultimaFila.fechaEntrada) : '';
-      // Si se añadió una fila nueva al final de Google Sheets sin fecha, respetarla como último libro añadido
-      const ultimo = (ultimaFila && !fechaUltimaFila) ? ultimaFila : (porFecha || ultimaFila);
-      const fechaMostrar = ultimo ? aISO(ultimo.fechaEntrada) : '';
+      const recMap = mapaRecientes();
+      const ultimo = libs.slice().sort((a, b) => {
+        const ia = recMap.get(a.id) || { fecha: '', orden: -1 };
+        const ib = recMap.get(b.id) || { fecha: '', orden: -1 };
+        return ib.fecha.localeCompare(ia.fecha) || (ib.orden - ia.orden);
+      })[0] || null;
+      const fechaMostrar = ultimo ? fechaISO(ultimo.fechaEntrada) : '';
       if (ultimo) {
         const fechaBonita = fechaMostrar ? fechaMostrar.split('-').reverse().join('/') : '';
         boxUlt.innerHTML = 'Último libro añadido: <button type="button" class="portada-ultimo-btn" data-id="' +
