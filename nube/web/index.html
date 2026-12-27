@@ -280,6 +280,16 @@
           </div>
         </form>
       </div>
+
+      <div class="detalle-seccion" id="seccionActividad" hidden>
+        <h3>Seguimiento de actividad por socio</h3>
+        <p class="nota" id="actividadResumen"></p>
+        <div class="actividad-tabla-caja" id="actividadTabla"></div>
+        <div class="formulario-acciones ajustes-acciones">
+          <button class="boton boton-contorno boton-pequeno" type="button" id="btnActividadRefrescar">Actualizar</button>
+          <button class="boton boton-contorno boton-pequeno" type="button" id="btnActividadCsv">Descargar informe (CSV)</button>
+        </div>
+      </div>
     </div>
 
     <div class="ajustes-panel" data-panel-ajustes="cuenta" hidden>
@@ -433,6 +443,8 @@
     <div class="revision-filtros">
       <label class="campo"><span>Buscar</span>
         <input type="search" id="historialBuscar" placeholder="libro, cambio, usuario, acción…" autocomplete="off"></label>
+      <label class="campo"><span>Usuario</span>
+        <select id="historialUsuario"><option value="">Todos</option></select></label>
     </div>
     <div class="historial-lista" id="historialLista"></div>
   </div>

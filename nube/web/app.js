@@ -437,6 +437,16 @@
             <p class="detalle-observaciones ${l.observaciones ? '' : 'vacia'}">${l.observaciones ? escap(l.observaciones) : 'Sin observaciones'}</p>
           </div>
           ${l.infoArchivo ? `<a class="enlace-doc" href="${urlMedia('doc', l.infoArchivo)}">Descargar ficha original (${escap(l.infoArchivo)})</a>` : ''}
+          ${socio && l._meta ? `<p class="detalle-origen">
+            <span class="origen-tag ${l._meta.origen === 'web' ? 'origen-tag-web' : 'origen-tag-hoja'}">${l._meta.origen === 'web' ? 'Creado en web' : 'Hoja / Excel'}</span>
+            <span>${escap([
+              l._meta.origen === 'web' && l._meta.creadoPor ? 'por ' + l._meta.creadoPor : '',
+              l._meta.origen === 'web' && l._meta.creadoEn ? fechaHora(l._meta.creadoEn) : '',
+              l._meta.modificadoPor && (l._meta.modificadoPor !== l._meta.creadoPor || l._meta.origen !== 'web')
+                ? 'última edición: ' + l._meta.modificadoPor + (l._meta.modificadoEn ? ' (' + fechaHora(l._meta.modificadoEn) + ')' : '')
+                : ''
+            ].filter(Boolean).join(' · ') || 'Importado o añadido desde la hoja')}</span>
+          </p>` : ''}
 
           <div class="detalle-seccion solo-socios-detalle">
             <h3>Cambiar el estado</h3>
@@ -605,6 +615,7 @@
       (s.error ? ' · ' + s.error : '');
     $('#seccionImportar').hidden = !s.independiente;
     $('#seccionUsuarios').hidden = !s.esAdmin;
+    $('#seccionActividad').hidden = !s.esAdmin;
     $('#seccionMiClave').hidden = !(s.logueado && !s.principal);
     $('#tabBtnSocios').hidden = !s.esAdmin;
     $('#tabBtnCuenta').hidden = !(s.logueado && !s.principal);
@@ -648,6 +659,49 @@
     } catch (e) {
       $('#listaUsuarios').innerHTML = '<p class="revision-vacio">' + escap(e.message) + '</p>';
     }
+  }
+
+  let actividadActual = null;
+
+  function pintarActividad(data) {
+    actividadActual = data;
+    const tot = (data && data.totales) || { total: 0, web: 0, hoja: 0 };
+    const lista = (data && data.usuarios) || [];
+    $('#actividadResumen').textContent =
+      Number(tot.web || 0).toLocaleString('es-ES') + ' libro' + (tot.web === 1 ? '' : 's') + ' creado' + (tot.web === 1 ? '' : 's') + ' desde la web · ' +
+      Number(tot.hoja || 0).toLocaleString('es-ES') + ' desde Hoja / Excel (total ' + Number(tot.total || 0).toLocaleString('es-ES') + ').';
+    $('#actividadTabla').innerHTML = lista.length ? '<table class="actividad-tabla">' +
+      '<thead><tr><th>Usuario</th><th class="num">Altas web</th><th class="num">Últ. 30 d</th><th class="num">Ediciones</th><th class="num">Archivos</th><th>Última actividad</th></tr></thead>' +
+      '<tbody>' + lista.map((u) =>
+        '<tr>' +
+          '<td><strong>' + escap(u.usuario) + '</strong>' + (u.nombre ? '<small>' + escap(u.nombre) + '</small>' : '') + '</td>' +
+          '<td class="num">' + Number(u.altas || 0).toLocaleString('es-ES') + '</td>' +
+          '<td class="num">' + Number(u.altas30d || 0).toLocaleString('es-ES') + '</td>' +
+          '<td class="num">' + Number(u.ediciones || 0).toLocaleString('es-ES') + '</td>' +
+          '<td class="num">' + Number(u.archivos || 0).toLocaleString('es-ES') + '</td>' +
+          '<td>' + (u.ultimaActividad ? escap(fechaHora(u.ultimaActividad)) : '—') + '</td>' +
+        '</tr>'
+      ).join('') + '</tbody></table>' : '<p class="revision-vacio">Todavía no hay actividad registrada.</p>';
+  }
+
+  async function cargarActividad() {
+    if (!estado.sesion.esAdmin) return;
+    try { pintarActividad(await api('/api/actividad')); }
+    catch (e) { $('#actividadTabla').innerHTML = '<p class="revision-vacio">' + escap(e.message) + '</p>'; }
+  }
+
+  function descargarActividadCsv() {
+    const lista = (actividadActual && actividadActual.usuarios) || [];
+    const cabecera = ['Usuario', 'Nombre', 'Rol', 'Altas_web_total', 'Altas_ultimos_30d', 'Ediciones', 'Archivos_subidos', 'Ultima_actividad'];
+    const filas = lista.map((u) => [u.usuario, u.nombre, u.rol, u.altas, u.altas30d, u.ediciones, u.archivos, u.ultimaActividad]
+      .map((v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(';'));
+    const texto = '\uFEFF' + cabecera.join(';') + '\r\n' + filas.join('\r\n');
+    const blob = new Blob([texto], { type: 'text/csv;charset=utf-8' });
+    const enlace = document.createElement('a');
+    enlace.href = URL.createObjectURL(blob);
+    enlace.download = 'actividad-socios-' + hoyISO() + '.csv';
+    enlace.click();
+    setTimeout(() => URL.revokeObjectURL(enlace.href), 5000);
   }
 
   let origenActual = null;
@@ -713,7 +767,7 @@
     resetClavesAjustes();
     $('#panelAjustes').showModal();
     cargarOrigen();
-    if (estado.sesion.esAdmin) cargarUsuarios();
+    if (estado.sesion.esAdmin) { cargarUsuarios(); cargarActividad(); }
     cargarSalud();
   }
 
@@ -726,7 +780,9 @@
     { id: 'sinFoto', nombre: 'Sin foto' },
     { id: 'sinUbicacion', nombre: 'Sin ubicación' },
     { id: 'incompletos', nombre: 'Ficha incompleta' },
-    { id: 'sinEstado', nombre: 'Sin estado' }
+    { id: 'sinEstado', nombre: 'Sin estado' },
+    { id: 'origenWeb', nombre: 'Creados en web' },
+    { id: 'origenHoja', nombre: 'Desde hoja / Excel' }
   ];
 
   function librosDeGrupo(g) {
@@ -738,6 +794,8 @@
     if (g === 'sinUbicacion') return L.filter((l) => !tieneEstanteria(l));
     if (g === 'incompletos') return L.filter((l) => !l.autor && !l.editorial);
     if (g === 'sinEstado') return L.filter((l) => !l.estado);
+    if (g === 'origenWeb') return L.filter((l) => l._meta && l._meta.origen === 'web');
+    if (g === 'origenHoja') return L.filter((l) => !l._meta || l._meta.origen !== 'web');
     return [];
   }
 
@@ -749,7 +807,7 @@
     if (estFiltro) {
       lista = estFiltro === '__sin__' ? lista.filter((l) => !l.estado) : lista.filter((l) => l.estado === estFiltro);
     }
-    if (texto) lista = lista.filter((l) => norm([l.titulo, l.autor, l.editorial, l.signatura].join(' ')).includes(texto));
+    if (texto) lista = lista.filter((l) => norm([l.titulo, l.autor, l.editorial, l.signatura, l._meta?.creadoPor].join(' ')).includes(texto));
     if (est !== '') lista = lista.filter((l) => String(l.estanteria ?? '') === est);
     return lista.slice().sort((a, b) => {
       const ua = claveEstante(a);
@@ -802,7 +860,8 @@
 
     $('#revisionLista').innerHTML = trozo.length ? trozo.map((l) => {
       const etiqueta = l.id && !l._baja ? 'button' : 'div';
-      const donde = [tieneEstanteria(l) ? ubicacion(l).replace('Estantería ', 'Est. ') : '', l.estado || '', l._baja ? 'baja en el listado' : '']
+      const autorAlta = (revisionGrupo === 'origenWeb' && l._meta && l._meta.creadoPor) ? 'por ' + l._meta.creadoPor : '';
+      const donde = [autorAlta, tieneEstanteria(l) ? ubicacion(l).replace('Estantería ', 'Est. ') : '', l.estado || '', l._baja ? 'baja en el listado' : '']
         .filter(Boolean).join(' · ');
       return '<' + etiqueta + ' class="revision-fila ' + (etiqueta === 'button' ? 'pulsable' : '') + '" ' +
         (etiqueta === 'button' ? 'type="button" data-id="' + escap(l.id) + '"' : '') + '>' +
@@ -906,8 +965,9 @@
 
   function descargarRevisionCsv() {
     const lista = revisionLista();
-    const cabecera = ['Titulo', 'Autor', 'Editorial', 'Categoria', 'Estanteria', 'Balda', 'Estado', 'Observaciones'];
-    const filas = lista.map((l) => [l.titulo, l.autor, l.editorial, l.signatura, l.estanteria, l.balda, l.estado, l.observaciones]
+    const cabecera = ['Titulo', 'Autor', 'Editorial', 'Categoria', 'Estanteria', 'Balda', 'Estado', 'Observaciones', 'Origen', 'CreadoPor'];
+    const filas = lista.map((l) => [l.titulo, l.autor, l.editorial, l.signatura, l.estanteria, l.balda, l.estado, l.observaciones,
+      l._meta && l._meta.origen === 'web' ? 'Web' : 'Hoja / Excel', (l._meta && l._meta.creadoPor) || '']
       .map((v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(';'));
     const texto = '\uFEFF' + cabecera.join(';') + '\r\n' + filas.join('\r\n');
     const blob = new Blob([texto], { type: 'text/csv;charset=utf-8' });
@@ -1077,14 +1137,27 @@
 
   function pintarHistorial() {
     const h = estado.historial || { cambios: [] };
-    const total = (h.cambios || []).length;
+    const cambios = h.cambios || [];
+    const total = cambios.length;
+    const selU = $('#historialUsuario');
+    if (selU) {
+      const usuarios = Array.from(new Set(cambios.map((e) => e.usuario).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'es'));
+      const actual = selU.value;
+      selU.innerHTML = '<option value="">Todos</option>' + usuarios.map((u) => '<option value="' + escap(u) + '">' + escap(u) + '</option>').join('');
+      if (usuarios.includes(actual)) selU.value = actual;
+    }
+    const usuarioElegido = selU ? selU.value : '';
     const filtro = norm($('#historialBuscar').value);
-    const lista = (h.cambios || []).filter((e) => !filtro ||
-      norm([e.titulo, resumenCambio(e), e.usuario, e.accion].join(' ')).includes(filtro));
+    const lista = cambios.filter((e) => {
+      if (usuarioElegido && (e.usuario || '') !== usuarioElegido) return false;
+      if (filtro && !norm([e.titulo, resumenCambio(e), e.usuario, e.accion].join(' ')).includes(filtro)) return false;
+      return true;
+    });
+    const hayFiltro = Boolean(filtro || usuarioElegido);
     $('#historialResumen').textContent = total
-      ? (filtro
+      ? (hayFiltro
         ? lista.length.toLocaleString('es-ES') + ' coincidencias de ' + total.toLocaleString('es-ES') + ' cambios registrados.'
-        : total.toLocaleString('es-ES') + ' cambios registrados desde la web (se conservan los últimos 400). Los deshechos quedan como testigo.')
+        : total.toLocaleString('es-ES') + ' cambios registrados desde la web (se conservan los últimos 1.500). Los deshechos quedan como testigo.')
       : 'Todavía no hay cambios registrados desde la web.';
     $('#historialLista').innerHTML = lista.length
       ? lista.slice(0, 200).map(historialEntrada).join('')
@@ -1639,6 +1712,7 @@
         $('#panelAcceso').close();
         $('#accesoClave').value = '';
         await cargarSesion();
+        await cargarLibros().catch(() => {});
         if (estado.detalleId) pintarDetalle();
         toast('Bienvenido/a, ' + (estado.sesion.usuario || ''));
       } catch (ex) { err.textContent = ex.message; err.hidden = false; }
@@ -1757,6 +1831,8 @@
     });
 
     $('#btnSaludRefrescar').addEventListener('click', cargarSalud);
+    $('#btnActividadRefrescar').addEventListener('click', cargarActividad);
+    $('#btnActividadCsv').addEventListener('click', descargarActividadCsv);
 
     $$('[data-ver-clave]').forEach((btn) => btn.addEventListener('click', () => {
       const inp = $('#' + btn.dataset.verClave);
@@ -1792,6 +1868,7 @@
           })
         });
         pintarUsuarios(data.usuarios);
+        cargarActividad();
         e.target.reset();
         resetClavesAjustes();
         toast('Socio añadido');
@@ -1842,6 +1919,7 @@
         try {
           const data = await api('/api/usuarios/' + encodeURIComponent(u), { method: 'DELETE' });
           pintarUsuarios(data.usuarios);
+          cargarActividad();
           toast('Socio eliminado');
         } catch (ex) {
           toast(ex.message, true);
@@ -1884,8 +1962,10 @@
       try {
         await api('/api/logout', { method: 'POST' });
         $('#listaUsuarios').innerHTML = '';
+        $('#actividadTabla').innerHTML = '';
         $('#panelAjustes').close();
         await cargarSesion();
+        await cargarLibros().catch(() => {});
         if (estado.detalleId) pintarDetalle();
         toast('Sesión cerrada');
       } catch (ex) { toast(ex.message, true); }
@@ -1894,6 +1974,7 @@
     // Historial de cambios
     $('#btnHistorial').addEventListener('click', abrirHistorial);
     $('#historialBuscar').addEventListener('input', pintarHistorial);
+    $('#historialUsuario').addEventListener('change', pintarHistorial);
     $('#historialLista').addEventListener('click', async (e) => {
       const boton = e.target.closest('[data-deshacer]');
       if (boton) {

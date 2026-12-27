@@ -149,7 +149,7 @@ function createApp(env = process.env, deps = {}) {
       if (method === 'GET' && route === '/healthz') return send(res, 200, { ok: true });
       if (method === 'GET' && route === '/readyz') return send(res, !catalog.provider.listBooks || catalog.lastSync || catalog.state.libros.length ? 200 : 503, { listo: !!(!catalog.provider.listBooks || catalog.lastSync || catalog.state.libros.length) });
       if (method === 'GET' && route === '/api/estado') return send(res, 200, { logueado: isLogged, usuario: actor, nombre: session?.nombre || '', rol: session?.rol || '', esAdmin: isAdmin, principal: !!session?.principal, proveedor: catalog.provider.name, independiente: !catalog.provider.listBooks, version: catalog.state.generado, actualizando: catalog.busy, desactualizado: !!catalog.lastError, error: isLogged ? catalog.lastError : catalog.lastError ? 'No se ha podido actualizar el catálogo. Se muestra la última copia disponible.' : '', ultimaSincronizacion: catalog.lastSync });
-      if (method === 'GET' && route === '/api/libros') return send(res, 200, { libros: catalog.publicBooks(), generado: catalog.state.generado });
+      if (method === 'GET' && route === '/api/libros') return send(res, 200, { libros: catalog.publicBooks({ includeMeta: isLogged }), generado: catalog.state.generado });
       if (method === 'GET' && route === '/api/eventos') {
         if (sseClients.size >= 200) throw error('Demasiadas conexiones en vivo abiertas.', 503);
         if (req.socket) req.socket.setTimeout(0);
@@ -226,6 +226,10 @@ function createApp(env = process.env, deps = {}) {
         if (method === 'GET' && route === '/api/usuarios') {
           if (!isAdmin) throw error('Solo el administrador puede gestionar usuarios.', 403);
           return send(res, 200, { usuarios: publicUsers() });
+        }
+        if (method === 'GET' && route === '/api/actividad') {
+          if (!isAdmin) throw error('Solo el administrador puede ver el seguimiento de actividad.', 403);
+          return send(res, 200, catalog.actividad(publicUsers()));
         }
         if (method === 'POST' && route === '/api/usuarios') {
           if (!isAdmin) throw error('Solo el administrador puede crear socios.', 403);

@@ -530,6 +530,16 @@ html[data-tema="oscuro"] .fundacion-logo { filter: brightness(0) invert(1); opac
 .detalle-observaciones.vacia {
   background: transparent; border: 1px dashed var(--borde-fuerte); color: var(--tinta-tenue);
 }
+.detalle-origen {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin: 14px 0 0; font-size: .8rem; color: var(--tinta-suave);
+}
+.origen-tag {
+  display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px;
+  font-size: .7rem; font-weight: 600; letter-spacing: .02em;
+}
+.origen-tag-web { background: var(--azul-claro); color: var(--azul-oscuro); }
+.origen-tag-hoja { background: var(--papel-2); color: var(--tinta-suave); }
 .detalle-seccion { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--borde); }
 .detalle-seccion h3 {
   font-family: var(--titulo); font-size: .68rem; font-weight: 600;
@@ -589,6 +599,21 @@ body.socio .solo-socios-detalle { display: block; }
   background: var(--papel-2); color: var(--tinta-suave);
 }
 .insignia-rol-admin { background: var(--azul-claro); color: var(--azul-oscuro); }
+.actividad-tabla-caja {
+  margin-top: 10px; border: 1px solid var(--borde); border-radius: 10px;
+  overflow-x: auto; background: var(--superficie);
+}
+.actividad-tabla { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.actividad-tabla th, .actividad-tabla td {
+  padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--borde); white-space: nowrap;
+}
+.actividad-tabla th {
+  font-family: var(--titulo); font-size: .68rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--tinta-tenue); background: var(--papel);
+}
+.actividad-tabla tbody tr:last-child td { border-bottom: 0; }
+.actividad-tabla td.num, .actividad-tabla th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.actividad-tabla small { display: block; color: var(--tinta-tenue); font-size: .72rem; }
 .archivo-form { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .foto-previa {
   display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 6px 8px;

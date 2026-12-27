@@ -12,16 +12,42 @@ class Catalogo {
     this.onChange = typeof options.onChange === 'function' ? options.onChange : null;
     this.cacheMaxBytes = options.cacheMaxBytes ? Number(options.cacheMaxBytes) : Math.max(10, Number(options.cacheMaxMb) || 250) * 1024 * 1024;
     this.diskLimitBytes = Number(options.diskLimitMb) > 0 ? Number(options.diskLimitMb) * 1024 * 1024 : 0;
-    this.state = readJson(this.file, { source, libros: [], historial: [], generado: new Date().toISOString() });
+    this.state = readJson(this.file, { source, libros: [], historial: [], metaLibros: {}, generado: new Date().toISOString() });
     if (this.state.source !== source) throw error('Esta carpeta de datos pertenece a otra alternativa o catálogo. Usa un volumen distinto para cada configuración.', 500);
+    if (!this.state.metaLibros || typeof this.state.metaLibros !== 'object') this.state.metaLibros = {};
+    this.backfillMeta();
     this.queue = Promise.resolve(); this.files = []; this.lastError = ''; this.lastSync = ''; this.busy = false;
+  }
+  backfillMeta() {
+    const meta = this.state.metaLibros;
+    for (const h of [...(this.state.historial || [])].reverse()) {
+      if (!h.libroId) continue;
+      if (h.accion === 'alta' && !meta[h.libroId]) {
+        meta[h.libroId] = { origen: 'web', creadoPor: String(h.usuario || ''), creadoEn: h.fecha || '', modificadoPor: String(h.usuario || ''), modificadoEn: h.fecha || '' };
+      } else if (h.usuario) {
+        const cur = meta[h.libroId] || { origen: 'hoja', creadoPor: '', creadoEn: '', modificadoPor: '', modificadoEn: '' };
+        cur.modificadoPor = String(h.usuario);
+        cur.modificadoEn = h.fecha || cur.modificadoEn;
+        meta[h.libroId] = cur;
+      }
+    }
+    for (const b of this.state.libros || []) {
+      if (!meta[b.id]) meta[b.id] = { origen: 'hoja', creadoPor: '', creadoEn: b.fechaEntrada || '', modificadoPor: '', modificadoEn: '' };
+    }
+  }
+  metaOf(id) {
+    return this.state.metaLibros[id] || { origen: 'hoja', creadoPor: '', creadoEn: '', modificadoPor: '', modificadoEn: '' };
   }
   serial(work) { const result = this.queue.then(work); this.queue = result.catch(() => {}); return result; }
   save() { this.state.generado = new Date().toISOString(); atomic(this.file, this.state); if (this.onChange) try { this.onChange(this.state.generado); } catch {} }
-  publicBooks() { return this.state.libros.map(b => ({ ...b, _revision: revision(b) })); }
+  publicBooks({ includeMeta = false } = {}) {
+    return this.state.libros.map(b => includeMeta
+      ? { ...b, _revision: revision(b), _meta: this.metaOf(b.id) }
+      : { ...b, _revision: revision(b) });
+  }
   history(action, before, after, usuario = '') {
     this.state.historial.unshift({ id: crypto.randomUUID(), fecha: new Date().toISOString(), accion: action, usuario: String(usuario || ''), titulo: (after || before)?.titulo, libroId: (after || before)?.id, antes: before, despues: after });
-    this.state.historial = this.state.historial.slice(0, 400);
+    this.state.historial = this.state.historial.slice(0, 1500);
   }
   async refresh() {
     this.busy = true;
@@ -39,6 +65,9 @@ class Catalogo {
         if (altas.length || bajas.length) this.state.novedades = { primeraVez: false, generado: new Date().toISOString(), altas, bajas };
       }
       this.files = files.filter(f => safeName(f.name)); this.state.libros = books;
+      for (const b of books) {
+        if (!this.state.metaLibros[b.id]) this.state.metaLibros[b.id] = { origen: 'hoja', creadoPor: '', creadoEn: b.fechaEntrada || '', modificadoPor: '', modificadoEn: '' };
+      }
       await this.autoLinkFromMedia();
       this.lastSync = new Date().toISOString(); this.lastError = '';
       if (changed || !fs.existsSync(this.file)) this.save();
@@ -180,8 +209,12 @@ class Catalogo {
           fs.copyFileSync(this.file, path.join(this.dataDir, 'catalogo-nube-respaldo-' + stamp + '.json'));
         }
         this.provider = nextProvider;
+        if (this.state.source !== nextSource) this.state.metaLibros = {};
         this.state.source = nextSource;
         this.state.libros = books;
+        for (const b of books) {
+          if (!this.state.metaLibros[b.id]) this.state.metaLibros[b.id] = { origen: 'hoja', creadoPor: '', creadoEn: b.fechaEntrada || '', modificadoPor: '', modificadoEn: '' };
+        }
         this.state.novedades = { primeraVez: true, generado: new Date().toISOString(), altas: [], bajas: [] };
         this.files = files.filter(f => safeName(f.name));
         this.lastSync = new Date().toISOString();
@@ -225,7 +258,11 @@ class Catalogo {
     const historyBefore = { ...after };
     for (const key of Object.keys(patch)) historyBefore[key] = before[key];
     if (after.infoArchivo !== before.infoArchivo && !Object.hasOwn(patch, 'infoArchivo')) historyBefore.infoArchivo = before.infoArchivo;
-    this.history(action, historyBefore, after, usuario); this.save(); return { ...after, _revision: revision(after) };
+    const now = new Date().toISOString();
+    const curMeta = this.state.metaLibros[id] || { origen: 'hoja', creadoPor: '', creadoEn: after.fechaEntrada || '', modificadoPor: '', modificadoEn: '' };
+    if (usuario) { curMeta.modificadoPor = String(usuario); curMeta.modificadoEn = now; }
+    this.state.metaLibros[id] = curMeta;
+    this.history(action, historyBefore, after, usuario); this.save(); return { ...after, _revision: revision(after), _meta: curMeta };
   }
   patch(id, changes, expected, usuario = '') { return this.serial(() => this.patchInside(id, changes, expected, 'ficha', usuario)); }
   add(changes, usuario = '') {
@@ -238,14 +275,19 @@ class Catalogo {
         } catch { /* non-fatal */ }
       }
       if (this.provider.add) await this.provider.add(book);
-      this.state.libros.push(book); this.history('alta', null, book, usuario); this.save(); return { ...book, _revision: revision(book) };
+      const now = new Date().toISOString();
+      const meta = { origen: 'web', creadoPor: String(usuario || ''), creadoEn: now, modificadoPor: String(usuario || ''), modificadoEn: now };
+      this.state.metaLibros[book.id] = meta;
+      this.state.libros.push(book); this.history('alta', null, book, usuario); this.save(); return { ...book, _revision: revision(book), _meta: meta };
     });
   }
   import(buffer, usuario = '') {
     return this.serial(async () => {
       if (this.provider.listBooks) throw error('Importa el Excel preparado en OneDrive o Google Sheets. La importación directa corresponde a la alternativa independiente.');
       if (this.state.libros.length) throw error('La importación inicial requiere un catálogo vacío. Conserva una copia y usa un volumen nuevo para sustituir un catálogo completo.', 409);
-      const books = await readExcel(buffer); this.state.libros = books; this.history('importacion', null, null, usuario); this.save(); return books.length;
+      const books = await readExcel(buffer); this.state.libros = books;
+      for (const b of books) this.state.metaLibros[b.id] = { origen: 'hoja', creadoPor: '', creadoEn: b.fechaEntrada || '', modificadoPor: '', modificadoEn: '' };
+      this.history('importacion', null, null, usuario); this.save(); return books.length;
     });
   }
   upload(id, type, buffer, ext, expected, usuario = '') {
@@ -377,6 +419,59 @@ class Catalogo {
   }
   novedades() {
     return this.state.novedades || { primeraVez: true, generado: this.state.generado, altas: [], bajas: [] };
+  }
+  actividad(knownUsers = []) {
+    const hace30d = Date.now() - 30 * 86400000;
+    const map = new Map();
+    const ensure = (u, extra = {}) => {
+      const key = String(u || '').trim();
+      if (!key) return null;
+      const low = key.toLowerCase();
+      if (!map.has(low)) {
+        map.set(low, { usuario: key, nombre: extra.nombre || '', rol: extra.rol || 'socio', altas: 0, altas30d: 0, ediciones: 0, archivos: 0, ultimaActividad: '' });
+      }
+      const item = map.get(low);
+      if (extra.nombre && !item.nombre) item.nombre = extra.nombre;
+      if (extra.rol) item.rol = extra.rol;
+      return item;
+    };
+    const touch = (item, iso) => {
+      if (item && iso && (!item.ultimaActividad || iso > item.ultimaActividad)) item.ultimaActividad = iso;
+    };
+    for (const u of knownUsers) ensure(u.usuario, { nombre: u.nombre, rol: u.rol });
+
+    let totalWeb = 0, totalHoja = 0;
+    for (const b of this.state.libros) {
+      const m = this.metaOf(b.id);
+      if (m.origen === 'web') {
+        totalWeb++;
+        const item = ensure(m.creadoPor);
+        if (item) {
+          item.altas++;
+          const ts = Date.parse(m.creadoEn);
+          if (Number.isFinite(ts) && ts >= hace30d) item.altas30d++;
+          touch(item, m.creadoEn);
+        }
+      } else {
+        totalHoja++;
+      }
+      if (m.modificadoPor) touch(ensure(m.modificadoPor), m.modificadoEn);
+    }
+    for (const h of this.state.historial || []) {
+      const item = ensure(h.usuario);
+      if (!item) continue;
+      if (h.accion === 'ficha' || h.accion === 'estado') item.ediciones++;
+      else if (h.accion === 'archivo') item.archivos++;
+      touch(item, h.fecha);
+    }
+    const usuarios = [...map.values()].sort((a, b) =>
+      (b.altas + b.ediciones + b.archivos) - (a.altas + a.ediciones + a.archivos) ||
+      a.usuario.localeCompare(b.usuario, 'es')
+    );
+    return {
+      totales: { total: this.state.libros.length, web: totalWeb, hoja: totalHoja },
+      usuarios
+    };
   }
   diagnostico() {
     const fileCounts = new Map();
