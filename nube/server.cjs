@@ -267,7 +267,10 @@ function createApp(env = process.env, deps = {}) {
         }
         if (method === 'POST' && route === '/api/sync') { await catalog.sync(); return send(res, 200, { ok: true }); }
         if (method === 'POST' && route === '/api/emparejar') { return send(res, 200, { ok: true, ...(await catalog.linkPending()) }); }
-        if (method === 'GET' && route === '/api/origen') return send(res, 200, { ...currentOrigen(), editable: currentOrigen().editable && isAdmin });
+        if (method === 'GET' && route === '/api/origen') {
+          if (!isAdmin) return send(res, 200, { tipo: providerKey, proveedor: catalog.provider.name, editable: false });
+          return send(res, 200, currentOrigen());
+        }
         if (method === 'POST' && route === '/api/origen') {
           if (!isAdmin) throw error('Solo el administrador puede cambiar los enlaces de la nube.', 403);
           if (!['google', 'microsoft'].includes(providerKey)) throw error('El modo independiente no usa enlaces externos.');

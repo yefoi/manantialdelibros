@@ -104,6 +104,8 @@ test('Gestión de socios desde Ajustes, roles, sesiones aisladas y autoría en h
   assert.equal(mariaEstado.logueado,true);assert.equal(mariaEstado.usuario,'maria');assert.equal(mariaEstado.nombre,'María López');assert.equal(mariaEstado.rol,'socio');assert.equal(mariaEstado.esAdmin,false);assert.equal(mariaEstado.principal,false);
   assert.equal((await fetch(root+'/api/usuarios',{headers:{Cookie:mariaCookie}})).status,403);
   assert.equal((await fetch(root+'/api/usuarios',{method:'POST',headers:mariaHeaders,body:JSON.stringify({usuario:'pepe',clave:'clave-pepe-123'})})).status,403);
+  const mariaOrigen=await(await fetch(root+'/api/origen',{headers:{Cookie:mariaCookie}})).json();
+  assert.equal(mariaOrigen.editable,false);assert.equal(mariaOrigen.sheetUrl,undefined);assert.equal(mariaOrigen.folderUrl,undefined);
   assert.equal((await fetch(root+'/api/origen',{method:'POST',headers:mariaHeaders,body:JSON.stringify({sheetId:'x',folderId:'y'})})).status,403);
   const added=await fetch(root+'/api/libros',{method:'POST',headers:mariaHeaders,body:JSON.stringify({titulo:'Libro de María',autor:'Autora'})});assert.equal(added.status,201);
   const b=(await added.json()).libro;
