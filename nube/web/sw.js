@@ -8,6 +8,7 @@ const STATIC_URLS = [
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/img/logo-fundacion-manantial.png',
+  '/img/gorro-navidad.png',
   '/assets/img/logo-libros.png'
 ];
 

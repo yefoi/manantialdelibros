@@ -132,7 +132,20 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   backdrop-filter: saturate(140%) blur(10px);
   border-bottom: 1px solid var(--borde);
 }
-.marca { display: flex; align-items: center; gap: 11px; text-decoration: none; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.marca { display: flex; align-items: center; gap: 11px; text-decoration: none; min-width: 0; flex: 0 1 auto; }
+.logo-marco { position: relative; display: inline-block; flex: none; }
+.logo-marco img { display: block; width: 100%; height: 100%; }
+html.navidad .logo-marco::after {
+  content: "";
+  position: absolute;
+  left: -3%;
+  top: -22%;
+  width: 68%;
+  aspect-ratio: 120 / 92;
+  background: url('/img/gorro-navidad.png') no-repeat center / contain;
+  transform: rotate(-14deg);
+  pointer-events: none;
+}
 .marca-logo { width: 38px; height: 38px; flex: none; }
 .marca-texto {
   font-family: var(--titulo); font-weight: 600; font-size: 1.06rem;
@@ -188,9 +201,10 @@ html[data-tema="oscuro"] .fundacion-logo { filter: brightness(0) invert(1); opac
 .portada.con-filtros .buscador { margin-top: 14px; }
 .portada.con-filtros .portada-datos { margin-top: 10px; }
 .portada-logo {
-  width: clamp(74px, 10vw, 100px); height: auto; margin: 0 auto 14px; display: block;
+  width: clamp(74px, 10vw, 100px); aspect-ratio: 1 / 1; height: auto; margin: 0 auto 14px; display: block;
   filter: drop-shadow(0 8px 18px rgba(28, 49, 70, .16));
 }
+html.navidad .portada-logo { margin-top: 6px; }
 .portada h1 {
   font-size: clamp(1.5rem, 3.4vw, 2.1rem); font-weight: 700; letter-spacing: -.005em;
 }
@@ -927,7 +941,7 @@ body.socio .solo-socios-detalle { display: block; }
   align-items: center; justify-content: space-between; color: var(--tinta-suave); font-size: .86rem;
 }
 .pie-marca { display: flex; align-items: center; gap: 12px; }
-.pie-marca img { width: 40px; height: 40px; }
+.pie-logo { width: 40px; height: 40px; }
 .pie-marca p { margin: 0; font-family: var(--titulo); font-weight: 600; font-size: .98rem; color: var(--tinta); }
 .pie-marca span {
   font-family: var(--sans); font-weight: 400; font-size: .74rem; color: var(--tinta-tenue);

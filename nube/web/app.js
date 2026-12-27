@@ -11,6 +11,15 @@
   const leerPref = (k, def) => { try { return localStorage.getItem(k) || def; } catch { return def; } };
   const guardarPref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* modo privado */ } };
 
+  // Gorro navideño en los logos del catálogo durante diciembre y hasta el 1 de enero inclusive
+  (function aplicarGorroNavidad() {
+    const hoy = new Date();
+    const m = hoy.getMonth();
+    const d = hoy.getDate();
+    const activo = (m === 11) || (m === 0 && d <= 1);
+    document.documentElement.classList.toggle('navidad', activo);
+  })();
+
   const estado = {
     libros: [],
     ultimaLista: [],
