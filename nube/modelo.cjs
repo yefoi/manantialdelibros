@@ -148,8 +148,6 @@ async function buildDocx(book) {
   add('AUTOR', book.autor);
   add('PAGINAS', book.paginas);
   add('EDITORIAL', book.editorial);
-  add('GENERO', book.genero || book.signatura);
-  add('FECHA DE PUBLICACION', book.fechaPublicacion);
   add('SINOPSIS', book.sinopsis);
   const body = lines.map(l => '<w:p><w:r><w:t xml:space="preserve">' + escapeXml(l) + '</w:t></w:r></w:p>').join('');
   const zip = new JSZip();

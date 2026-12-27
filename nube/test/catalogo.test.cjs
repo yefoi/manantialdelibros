@@ -73,7 +73,7 @@ test('Crea y actualiza el .docx en la carpeta al añadir, editar y deshacer una 
 });
 test('Emparejado masivo procesa más de 10 libros y la asignación manual enlaza archivos sin asignar',async t=>{
   const books=Array.from({length:15},(_,i)=>({...cleanBook({titulo:'Libro numero '+(i+1)}),id:'b'+(i+1),fila:i+2}));
-  const docBuf=await buildDocx({titulo:'Libro numero 1',paginas:'250',genero:'Ensayo',sinopsis:'Sinopsis asignada manualmente.'});
+  const docBuf=await buildDocx({titulo:'Libro numero 1',autor:'Autora',paginas:'250',editorial:'Alba',sinopsis:'Sinopsis asignada manualmente.'});
   const mediaFiles=[
     ...books.map((b,i)=>({id:'f'+(i+1),name:'libro numero '+(i+1)+' 01.jpg',size:50,tag:'t'})),
     {id:'extra-doc',name:'archivo con errata 03.docx',size:docBuf.length,tag:'td'}
@@ -94,7 +94,7 @@ test('Emparejado masivo procesa más de 10 libros y la asignación manual enlaza
   const b1=c.get('b1');
   const assigned=await c.assignMedia('b1','archivo con errata 03.docx','info',revision(b1),'Antonio');
   assert.equal(assigned.infoArchivo,'archivo con errata 03.docx');
-  assert.equal(assigned.paginas,'250');assert.equal(assigned.genero,'Ensayo');assert.equal(assigned.sinopsis,'Sinopsis asignada manualmente.');
+  assert.equal(assigned.paginas,'250');assert.equal(assigned.sinopsis,'Sinopsis asignada manualmente.');
 });
 test('Las fotos subidas desde la web usan el convenio oficial 01/02 y añaden letra en colisiones',async t=>{
   const sharp=require('sharp');
