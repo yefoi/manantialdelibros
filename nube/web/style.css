@@ -561,7 +561,7 @@ body.socio .solo-socios-detalle { display: block; }
 /* ---------------------------------------------------------------- formularios y ajustes */
 .formulario { display: flex; flex-direction: column; gap: 14px; }
 .formulario-rejilla { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.campo.ancho { grid-column: 1 / -1; }
+.campo.ancho, .aviso.ancho { grid-column: 1 / -1; }
 .formulario-acciones { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
 .ajustes-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .ruta-fila { display: flex; gap: 8px; align-items: stretch; }

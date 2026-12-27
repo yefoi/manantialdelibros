@@ -2030,12 +2030,41 @@
       if (inp) inp.value = '';
       actualizarPreviaNuevo(id);
     }));
-    $('#panelNuevo').addEventListener('close', limpiarPreviasNuevo);
+    let tempDupNuevo;
+    const comprobarDuplicadoNuevo = () => {
+      const box = $('#nuevoDuplicado');
+      if (!box) return;
+      const clave = claveTitulo($('#nuevoTitulo').value);
+      if (!clave || clave.length < 2) { box.hidden = true; box.textContent = ''; return; }
+      const iguales = estado.libros.filter((l) => claveTitulo(l.titulo) === clave);
+      if (!iguales.length) { box.hidden = true; box.textContent = ''; return; }
+      const resumen = iguales.slice(0, 3).map((l) => {
+        const partes = [
+          tieneEstanteria(l) ? ubicacion(l).replace('Estantería ', 'Est. ') : '',
+          l.estado || 'Sin estado',
+          l.fechaEntrada ? 'entrada ' + l.fechaEntrada : ''
+        ].filter(Boolean).join(' · ');
+        return '«' + l.titulo + '» (' + partes + ')';
+      }).join('; ');
+      box.textContent = 'Ya hay ' + iguales.length + (iguales.length === 1 ? ' ejemplar' : ' ejemplares') +
+        ' con este título: ' + resumen + (iguales.length > 3 ? '…' : '') +
+        '. Si es otro ejemplar, puedes guardarlo igualmente.';
+      box.hidden = false;
+    };
+    $('#nuevoTitulo').addEventListener('input', () => {
+      clearTimeout(tempDupNuevo);
+      tempDupNuevo = setTimeout(comprobarDuplicadoNuevo, 150);
+    });
+    $('#panelNuevo').addEventListener('close', () => {
+      limpiarPreviasNuevo();
+      $('#nuevoDuplicado').hidden = true;
+    });
 
     $('#btnNuevoLibro').addEventListener('click', () => {
       $('#formNuevo').reset();
       limpiarPreviasNuevo();
       $('#nuevoError').hidden = true;
+      $('#nuevoDuplicado').hidden = true;
       $('#nuevoEntrada').value = hoyISO();
       $('#campoNuevoSalida').hidden = true;
       $('#panelNuevo').showModal();
