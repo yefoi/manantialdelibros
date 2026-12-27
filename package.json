@@ -18,5 +18,5 @@
     "jszip": "3.10.1",
     "sharp": "0.35.5"
   },
-  "overrides": { "exceljs": { "uuid": "11.1.1" } }
+  "overrides": { "exceljs": { "uuid": "11.1.1", "unzipper": "0.12.5" } }
 }
