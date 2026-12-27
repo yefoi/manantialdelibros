@@ -318,18 +318,27 @@
     $('#pieNota').textContent = 'Catálogo con ' + libs.length.toLocaleString('es-ES') + ' libros' + prov + '.';
     const boxUlt = $('#ultimoLibro');
     if (boxUlt) {
-      let ultimo = null;
+      const aISO = (raw) => {
+        const f = String(raw || '').trim();
+        let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(f);
+        if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+        m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(f);
+        if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+        return '';
+      };
+      let porFecha = null;
       let mejorFecha = '';
       for (const l of libs) {
-        const f = String(l.fechaEntrada || '').trim();
-        if (/^\d{4}-\d{2}-\d{2}/.test(f)) {
-          const iso = f.slice(0, 10);
-          if (!ultimo || iso >= mejorFecha) { mejorFecha = iso; ultimo = l; }
-        }
+        const iso = aISO(l.fechaEntrada);
+        if (iso && (!porFecha || iso >= mejorFecha)) { mejorFecha = iso; porFecha = l; }
       }
-      if (!ultimo && libs.length) ultimo = libs[libs.length - 1];
+      const ultimaFila = libs.length ? libs[libs.length - 1] : null;
+      const fechaUltimaFila = ultimaFila ? aISO(ultimaFila.fechaEntrada) : '';
+      // Si se añadió una fila nueva al final de Google Sheets sin fecha, respetarla como último libro añadido
+      const ultimo = (ultimaFila && !fechaUltimaFila) ? ultimaFila : (porFecha || ultimaFila);
+      const fechaMostrar = ultimo ? aISO(ultimo.fechaEntrada) : '';
       if (ultimo) {
-        const fechaBonita = mejorFecha ? mejorFecha.split('-').reverse().join('/') : '';
+        const fechaBonita = fechaMostrar ? fechaMostrar.split('-').reverse().join('/') : '';
         boxUlt.innerHTML = 'Último libro añadido: <button type="button" class="portada-ultimo-btn" data-id="' +
           escap(ultimo.id) + '">«' + escap(ultimo.titulo) + '»</button>' +
           (fechaBonita ? ' · ' + escap(fechaBonita) : '');
