@@ -484,6 +484,8 @@ body.socio .solo-socios-detalle { display: block; }
 .diagnostico-grupo h4 b { color: var(--azul); }
 .diagnostico-grupo .revision-lista { max-height: 30vh; margin-bottom: 4px; }
 .diagnostico #diagnosticoLista > .revision-vacio { padding: 18px; }
+.diagnostico-fila-archivo { justify-content: space-between; }
+.asignar-lista { max-height: 36vh; margin-bottom: 0; }
 
 /* ---------------------------------------------------------------- mapa de estanterías */
 .panel-mapa { width: min(1080px, 94vw); }

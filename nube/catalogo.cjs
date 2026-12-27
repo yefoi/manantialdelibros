@@ -2,11 +2,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { error, cleanBook, revision, readJson, atomic, assertUnchanged, readExcel, safeName, keyTitle, docxFields } = require('./modelo.cjs');
+const { error, cleanBook, revision, readJson, atomic, assertUnchanged, readExcel, safeName, keyTitle, docxFields, buildDocx, docBaseName } = require('./modelo.cjs');
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const DOCX_FIELDS = ['titulo', 'autor', 'editorial', 'paginas', 'genero', 'fechaPublicacion', 'sinopsis'];
+const DOCX_EXTRA = ['paginas', 'genero', 'fechaPublicacion', 'sinopsis'];
 class Catalogo {
   constructor(provider, dataDir, source, options = {}) {
     this.provider = provider; this.dataDir = dataDir; this.file = path.join(dataDir, 'catalogo-nube.json');
     this.onChange = typeof options.onChange === 'function' ? options.onChange : null;
+    this.cacheMaxBytes = options.cacheMaxBytes ? Number(options.cacheMaxBytes) : Math.max(10, Number(options.cacheMaxMb) || 250) * 1024 * 1024;
+    this.diskLimitBytes = Number(options.diskLimitMb) > 0 ? Number(options.diskLimitMb) * 1024 * 1024 : 0;
     this.state = readJson(this.file, { source, libros: [], historial: [], generado: new Date().toISOString() });
     if (this.state.source !== source) throw error('Esta carpeta de datos pertenece a otra alternativa o catálogo. Usa un volumen distinto para cada configuración.', 500);
     this.queue = Promise.resolve(); this.files = []; this.lastError = ''; this.lastSync = ''; this.busy = false;
@@ -41,8 +46,8 @@ class Catalogo {
     } catch (e) { this.lastError = e.message; throw e; }
     finally { this.busy = false; }
   }
-  async autoLinkFromMedia() {
-    if (!this.files.length || !this.state.libros.length) return 0;
+  async autoLinkFromMedia({ maxBatch = 10 } = {}) {
+    if (!this.files.length || !this.state.libros.length) return { emparejados: 0, pendientes: 0 };
     const used = new Set();
     const byKey = new Map();
     for (const b of this.state.libros) {
@@ -80,9 +85,9 @@ class Catalogo {
         const p = patches.get(b.id) || {}; if (!p.infoArchivo) { p.infoArchivo = file.name; if (ext === '.docx') docFiles.set(b.id, file); } patches.set(b.id, p); used.add(file.name);
       }
     }
-    if (!patches.size) return 0;
+    if (!patches.size) return { emparejados: 0, pendientes: 0 };
     let linked = 0;
-    for (const [id, patch] of [...patches.entries()].slice(0, 10)) {
+    for (const [id, patch] of [...patches.entries()].slice(0, maxBatch)) {
       const idx = this.state.libros.findIndex(b => b.id === id);
       if (idx < 0) continue;
       const before = this.state.libros[idx];
@@ -101,7 +106,56 @@ class Catalogo {
       } catch { /* retry on next sync if row changed concurrently */ }
     }
     if (linked) this.save();
-    return linked;
+    return { emparejados: linked, pendientes: Math.max(0, patches.size - linked) };
+  }
+  linkPending() {
+    return this.serial(async () => {
+      this.busy = true;
+      try {
+        if (this.provider.listBooks) this.state.libros = await this.provider.listBooks();
+        this.files = (await this.provider.listMedia()).filter(f => safeName(f.name));
+        let total = 0, pending = 0;
+        for (let round = 0; round < 40; round++) {
+          const res = await this.autoLinkFromMedia({ maxBatch: 50 });
+          total += res.emparejados;
+          pending = res.pendientes;
+          if (!res.emparejados || !pending) break;
+        }
+        this.lastSync = new Date().toISOString();
+        this.lastError = '';
+        return { emparejados: total, pendientes: pending };
+      } catch (e) { this.lastError = e.message; throw e; }
+      finally { this.busy = false; }
+    });
+  }
+  async syncDocx(book, { createIfMissing = false } = {}) {
+    if (!this.provider.upload) return null;
+    const info = String(book.infoArchivo || '');
+    if (info && !info.toLowerCase().endsWith('.docx')) return null;
+    const buffer = await buildDocx(book);
+    if (info) {
+      const matches = this.files.filter(f => f.name === info);
+      if (matches.length === 1 && this.provider.update) {
+        const updated = await this.provider.update(matches[0], buffer, DOCX_MIME);
+        const idx = this.files.findIndex(f => f.id === matches[0].id && f.name === matches[0].name);
+        if (idx >= 0) this.files[idx] = updated;
+        return { archivo: info, nuevo: false };
+      }
+      if (!matches.length && createIfMissing) {
+        const uploaded = await this.provider.upload(info, buffer, DOCX_MIME);
+        this.files.push(uploaded);
+        return { archivo: uploaded.name, nuevo: false };
+      }
+      return null;
+    }
+    if (!createIfMissing) return null;
+    let name = (docBaseName(book) || 'libro') + ' 03.docx';
+    if (!safeName(name) || this.files.some(f => f.name === name)) {
+      name = book.id + '-info-' + crypto.randomBytes(4).toString('hex') + '.docx';
+    }
+    const created = await this.provider.upload(name, buffer, DOCX_MIME);
+    this.files.push(created);
+    return { archivo: created.name, nuevo: true };
   }
   sync() { return this.serial(() => this.refresh()); }
   switchProvider(nextProvider, nextSource) {
@@ -138,16 +192,40 @@ class Catalogo {
     let after;
     if (this.provider.patch) after = await this.provider.patch(id, patch, before);
     else after = { ...before, ...patch };
-    this.state.libros[this.state.libros.findIndex(b => b.id === id)] = after;
+    const idx = this.state.libros.findIndex(b => b.id === id);
+    this.state.libros[idx] = after;
+    if (action === 'ficha' || action === 'deshacer') {
+      const docxChanged = DOCX_FIELDS.some(k => String(before[k] ?? '') !== String(after[k] ?? ''));
+      if (docxChanged) {
+        const hasExtra = DOCX_EXTRA.some(k => Boolean(after[k]));
+        const hasDocx = Boolean(after.infoArchivo && after.infoArchivo.toLowerCase().endsWith('.docx'));
+        if (hasDocx || (!after.infoArchivo && hasExtra)) {
+          try {
+            const synced = await this.syncDocx(after, { createIfMissing: !after.infoArchivo && hasExtra });
+            if (synced?.nuevo && synced.archivo) {
+              after = this.provider.patch ? await this.provider.patch(id, { infoArchivo: synced.archivo }, after) : { ...after, infoArchivo: synced.archivo };
+              this.state.libros[idx] = after;
+            }
+          } catch { /* non-fatal: keep sheet edit even if docx sync fails */ }
+        }
+      }
+    }
     // Do not attribute unrelated edits made directly in the sheet to this action.
     const historyBefore = { ...after };
     for (const key of Object.keys(patch)) historyBefore[key] = before[key];
+    if (after.infoArchivo !== before.infoArchivo && !Object.hasOwn(patch, 'infoArchivo')) historyBefore.infoArchivo = before.infoArchivo;
     this.history(action, historyBefore, after, usuario); this.save(); return { ...after, _revision: revision(after) };
   }
   patch(id, changes, expected, usuario = '') { return this.serial(() => this.patchInside(id, changes, expected, 'ficha', usuario)); }
   add(changes, usuario = '') {
     return this.serial(async () => {
       const book = { ...cleanBook({ estado: 'Disponible', fechaEntrada: new Date().toISOString().slice(0, 10), ...changes }), id: crypto.randomUUID(), fila: 0 };
+      if (!book.infoArchivo && DOCX_EXTRA.some(k => Boolean(book[k]))) {
+        try {
+          const synced = await this.syncDocx(book, { createIfMissing: true });
+          if (synced?.archivo) book.infoArchivo = synced.archivo;
+        } catch { /* non-fatal */ }
+      }
       if (this.provider.add) await this.provider.add(book);
       this.state.libros.push(book); this.history('alta', null, book, usuario); this.save(); return { ...book, _revision: revision(book) };
     });
@@ -243,6 +321,33 @@ class Catalogo {
       return book;
     });
   }
+  assignMedia(id, fileName, type, expected, usuario = '') {
+    return this.serial(async () => {
+      if (!safeName(fileName)) throw error('Nombre de archivo no válido.');
+      if (!['portada', 'contraportada', 'info'].includes(type)) throw error('Tipo de asignación no válido.');
+      const before = this.get(id);
+      if (!expected) throw error('Falta la versión de la ficha. Recarga antes de guardar.', 428);
+      if (revision(before) !== expected) throw error('La ficha ha cambiado. Recarga antes de asignar el archivo.', 409);
+      const matches = this.files.filter(f => f.name === fileName);
+      if (!matches.length) throw error('Ese archivo no está en la carpeta configurada.', 404);
+      if (matches.length > 1) throw error('Hay varios archivos con ese nombre en la carpeta. Renómbralos primero.', 409);
+      const ext = path.extname(fileName).toLowerCase();
+      const images = ['.jpg', '.jpeg', '.png', '.webp']; const docs = ['.docx', '.pdf', '.txt', '.md'];
+      if (!(type === 'info' ? docs : images).includes(ext)) throw error('El formato del archivo no corresponde al tipo elegido.');
+      const patch = type === 'info' ? { infoArchivo: fileName } : { [type === 'portada' ? 'portadas' : 'contraportadas']: [fileName] };
+      if (type === 'info' && ext === '.docx' && this.provider.download) {
+        try {
+          const buf = await this.provider.download(matches[0]);
+          const fields = await docxFields(buf);
+          for (const k of DOCX_EXTRA) if (fields[k] && !before[k]) patch[k] = fields[k];
+        } catch { /* keep association even if docx cannot be parsed */ }
+      }
+      const prevNames = (type === 'info' ? (before.infoArchivo ? [before.infoArchivo] : []) : [...(before[type === 'portada' ? 'portadas' : 'contraportadas'] || [])]).filter(n => n !== fileName);
+      const book = await this.patchInside(id, patch, expected, 'archivo', usuario);
+      await this.trashUnused(prevNames);
+      return book;
+    });
+  }
   removeMedia(id, name, expected, usuario = '') {
     return this.serial(async () => {
       if (!safeName(name)) throw error('Nombre de archivo no válido.');
@@ -275,7 +380,7 @@ class Catalogo {
         else if (count > 1) duplicados.push({ id: b.id, texto: b.titulo, detalle: 'Hay ' + count + ' archivos llamados «' + name + '»' });
       }
     }
-    const sinAsignar = this.files.filter(f => !usados.has(f.name)).map(f => ({ texto: f.name, detalle: 'No está asociado a ninguna ficha' }));
+    const sinAsignar = this.files.filter(f => !usados.has(f.name)).map(f => ({ texto: f.name, archivo: f.name, detalle: 'No está asociado a ninguna ficha' }));
     const avisos = [];
     if (faltantes.length) avisos.push({ nombre: 'Archivos que faltan en la carpeta', detalle: 'Figuran en la ficha pero no están disponibles en la carpeta configurada.', items: faltantes });
     if (duplicados.length) avisos.push({ nombre: 'Archivos con nombre duplicado', detalle: 'Hay varios archivos con el mismo nombre en la carpeta. Renómbralos para evitar ambigüedad.', items: duplicados });
@@ -294,6 +399,14 @@ class Catalogo {
     const diag = this.diagnostico();
     const totalAvisos = diag.avisos.reduce((n, a) => n + a.items.length, 0);
     const libs = this.state.libros;
+    const datosBytes = dirBytes(this.dataDir);
+    const mediaBytes = dirBytes(path.join(this.dataDir, 'media'));
+    const cacheBytes = dirBytes(path.join(this.dataDir, 'cache'));
+    let libreDisco = 0;
+    try {
+      const sfs = fs.statfsSync(this.dataDir);
+      libreDisco = Number(sfs.bavail || 0) * Number(sfs.bsize || 0);
+    } catch { /* statfsSync optional */ }
     return {
       servidor: { desde: startedAt, node: process.version, proveedor: this.provider.name, independiente: !this.provider.listBooks },
       catalogo: {
@@ -309,11 +422,43 @@ class Catalogo {
       },
       diagnostico: { totalArchivos: diag.totalArchivos, totalAvisos },
       tamanos: {
-        datos: dirBytes(this.dataDir),
-        media: dirBytes(path.join(this.dataDir, 'media')),
-        cache: dirBytes(path.join(this.dataDir, 'cache'))
+        datos: datosBytes,
+        media: mediaBytes,
+        cache: cacheBytes,
+        total: datosBytes + mediaBytes + cacheBytes,
+        cacheLimite: this.cacheMaxBytes,
+        limite: this.diskLimitBytes,
+        libreDisco
       }
     };
+  }
+  pruneCache(cacheDir) {
+    let entries;
+    try { entries = fs.readdirSync(cacheDir); } catch { return; }
+    let totalBytes = 0;
+    const stats = [];
+    for (const n of entries) {
+      const p = path.join(cacheDir, n);
+      try {
+        const st = fs.statSync(p);
+        if (!st.isFile()) continue;
+        totalBytes += st.size;
+        stats.push({ p, size: st.size, t: st.mtimeMs });
+      } catch { /* ignore */ }
+    }
+    if (stats.length <= 8000 && totalBytes <= this.cacheMaxBytes) return;
+    stats.sort((a, b) => a.t - b.t);
+    const targetBytes = Math.floor(this.cacheMaxBytes * 0.8);
+    const targetCount = 7500;
+    let remaining = stats.length;
+    for (const item of stats) {
+      if (remaining <= targetCount && totalBytes <= targetBytes) break;
+      try {
+        fs.unlinkSync(item.p);
+        totalBytes -= item.size;
+        remaining--;
+      } catch { /* ignore */ }
+    }
   }
   referenced(name) { return this.state.libros.some(b => (b.portadas || []).includes(name) || (b.contraportadas || []).includes(name) || b.infoArchivo === name); }
   async media(name, thumbnail = false) {
@@ -324,13 +469,19 @@ class Catalogo {
     const key = crypto.createHash('sha256').update(name + ':' + file.tag + ':' + thumbnail).digest('hex');
     const cacheDir = path.join(this.dataDir, 'cache'); fs.mkdirSync(cacheDir, { recursive: true });
     const cacheFile = path.join(cacheDir, key);
-    if (fs.existsSync(cacheFile)) return fs.readFileSync(cacheFile);
+    if (fs.existsSync(cacheFile)) {
+      try {
+        const st = fs.statSync(cacheFile);
+        if (Date.now() - st.mtimeMs > 3600000) { const now = new Date(); fs.utimesSync(cacheFile, now, now); }
+      } catch { /* ignore */ }
+      return fs.readFileSync(cacheFile);
+    }
     let buffer = await this.provider.download(file);
     if (buffer.length > 30 * 1024 * 1024) throw error('El archivo supera 30 MB.');
     if (thumbnail) buffer = await require('sharp')(buffer, { limitInputPixels: 40000000 }).rotate().resize({ width: 320, height: 480, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 75 }).toBuffer();
     fs.writeFileSync(cacheFile, buffer);
-    // Bound generated caches on the persistent volume (originals remain at the provider).
-    const entries = fs.readdirSync(cacheDir); if (entries.length > 8000) { const old = entries.map(n => ({ n, t: fs.statSync(path.join(cacheDir, n)).mtimeMs })).sort((a, b) => a.t - b.t); for (const f of old.slice(0, 500)) fs.unlinkSync(path.join(cacheDir, f.n)); }
+    // Bound generated caches by both file count and total disk bytes (originals remain at the provider).
+    this.pruneCache(cacheDir);
     return buffer;
   }
 }

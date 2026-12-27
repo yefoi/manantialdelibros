@@ -110,6 +110,10 @@ class Microsoft {
     const file = await this.call(this.root + '/items/' + enc(this.env.MS_FOLDER_ID) + ':/' + enc(name) + ':/content', { method: 'PUT', body: buffer, headers: { 'Content-Type': mime } });
     return { id: file.id, name: file.name, size: file.size, tag: file.eTag };
   }
+  async update(file, buffer, mime) {
+    const updated = await this.call(this.root + '/items/' + enc(file.id) + '/content', { method: 'PUT', body: buffer, headers: { 'Content-Type': mime } });
+    return { id: updated.id, name: updated.name || file.name, size: updated.size ?? buffer.length, tag: updated.eTag || String(Date.now()) };
+  }
   async trash(file) {
     if (!file?.id) return;
     await this.call(this.root + '/items/' + enc(file.id), { method: 'DELETE' });
@@ -166,6 +170,10 @@ class Google {
     const uploaded = await this.call('https://www.googleapis.com/upload/drive/v3/files/' + enc(meta.id) + '?uploadType=media&fields=id,name,size,md5Checksum,modifiedTime', { method: 'PATCH', body: buffer, headers: { 'Content-Type': mime } });
     return { id: uploaded.id, name: uploaded.name, size: Number(uploaded.size), tag: uploaded.md5Checksum || uploaded.modifiedTime };
   }
+  async update(file, buffer, mime) {
+    const uploaded = await this.call('https://www.googleapis.com/upload/drive/v3/files/' + enc(file.id) + '?uploadType=media&fields=id,name,size,md5Checksum,modifiedTime', { method: 'PATCH', body: buffer, headers: { 'Content-Type': mime } });
+    return { id: uploaded.id, name: uploaded.name || file.name, size: Number(uploaded.size || buffer.length), tag: uploaded.md5Checksum || uploaded.modifiedTime || String(Date.now()) };
+  }
   async trashFolderId(createIfMissing = false) {
     if (this._trashFolderId) return this._trashFolderId;
     const q = "'" + this.env.GOOGLE_FOLDER_ID.replace(/'/g, "\\'") + "' in parents and trashed = false and mimeType = 'application/vnd.google-apps.folder' and name = '_papelera'";
@@ -218,6 +226,7 @@ class Independiente {
   async listMedia() { return fs.readdirSync(this.mediaDir).filter(n => !n.startsWith('.')).map(name => { const s = fs.statSync(path.join(this.mediaDir, name)); return { id: name, name, size: s.size, tag: String(s.mtimeMs) }; }); }
   async download(file) { return fs.readFileSync(path.join(this.mediaDir, file.name)); }
   async upload(name, buffer) { fs.writeFileSync(path.join(this.mediaDir, name), buffer); return { id: name, name, size: buffer.length, tag: String(Date.now()) }; }
+  async update(file, buffer) { const name = file.name; fs.writeFileSync(path.join(this.mediaDir, name), buffer); return { id: name, name, size: buffer.length, tag: String(Date.now()) }; }
   async trash(file) {
     const src = path.join(this.mediaDir, file.name);
     if (!fs.existsSync(src)) return;

@@ -5,7 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Manantial de Libros · Biblioteca</title>
 <meta name="description" content="Biblioteca comunitaria Manantial de Libros: consulta qué libros están disponibles, prestados o donados.">
-<meta name="theme-color" content="#F2F5F7">
+<meta name="theme-color" content="#4C6E87">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Manantial">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/assets/icono.ico" sizes="any">
 <link rel="apple-touch-icon" href="/assets/img/icono-180.png">
 <link rel="stylesheet" href="/style.css">
@@ -157,6 +161,7 @@
       <p class="nota" id="estadoNube"></p>
       <div class="ajustes-acciones">
         <button class="boton boton-principal" type="button" id="btnSincronizar">Actualizar desde la nube</button>
+        <button class="boton boton-contorno" type="button" id="btnEmparejar">Emparejar archivos pendientes</button>
         <a class="boton boton-contorno" href="/api/exportar.xlsx">Descargar Excel (.xlsx)</a>
         <a class="boton boton-contorno" href="/api/copia.json">Copia del catálogo (JSON)</a>
       </div>
@@ -408,6 +413,31 @@
       <button class="boton boton-contorno boton-pequeno" type="button" id="btnMapaTodo" hidden>Desplegar todo</button>
     </div>
     <div class="mapa-estantes" id="mapaEstantes"></div>
+  </div>
+</dialog>
+
+<!-- ------------------------------ asignar archivo sin asociar ------------------------------ -->
+<dialog class="panel panel-pequeno" id="panelAsignar">
+  <div class="panel-cabecera">
+    <p class="panel-etiqueta">Asignar archivo a un libro</p>
+    <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+  </div>
+  <div class="panel-cuerpo formulario">
+    <p class="ayuda" id="asignarArchivoNombre"></p>
+    <label class="campo ancho">
+      <span>Usar como</span>
+      <select id="asignarTipo">
+        <option value="portada">Portada</option>
+        <option value="contraportada">Contraportada</option>
+        <option value="info">Documento de información (.docx / .pdf)</option>
+      </select>
+    </label>
+    <label class="campo ancho">
+      <span>Buscar libro</span>
+      <input type="search" id="asignarBuscar" placeholder="Escribe título o autor…" autocomplete="off">
+    </label>
+    <p class="error" id="asignarError" role="alert" hidden></p>
+    <div class="revision-lista asignar-lista" id="asignarResultados"></div>
   </div>
 </dialog>
 

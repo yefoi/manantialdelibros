@@ -135,4 +135,39 @@ async function docxFields(buffer) {
   for (const line of plain.split('\n')) { const m = line.match(/^\s*([^:]{3,25}):\s*(.*)$/); if (m && alias[norm(m[1])]) { current = alias[norm(m[1])]; out[current] = m[2]; } else if (current && line.trim()) out[current] += ' ' + line.trim(); }
   return out;
 }
-module.exports = { HEADERS, FIELDS, ESTADOS, norm, keyTitle, error, safeName, cleanBook, rowsToBooks, splitTitle, bookToRow, revision, readExcel, writeExcel, readJson, atomic, assertUnchanged, docxFields };
+function escapeXml(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+async function buildDocx(book) {
+  const lines = [];
+  const add = (label, value) => {
+    const v = String(value ?? '').replace(/\s+/g, ' ').trim();
+    if (v) lines.push(label + ': ' + v);
+  };
+  add('TITULO', book.titulo);
+  add('AUTOR', book.autor);
+  add('PAGINAS', book.paginas);
+  add('EDITORIAL', book.editorial);
+  add('GENERO', book.genero);
+  add('FECHA DE PUBLICACION', book.fechaPublicacion);
+  add('SINOPSIS', book.sinopsis);
+  const body = lines.map(l => '<w:p><w:r><w:t xml:space="preserve">' + escapeXml(l) + '</w:t></w:r></w:p>').join('');
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  zip.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + '</w:body></w:document>');
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+}
+function docBaseName(book) {
+  const cleanFile = s => String(s ?? '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const portada = (book.portadas || [])[0] || '';
+  if (portada && !(book.id && portada.startsWith(book.id + '-'))) {
+    const base = portada.replace(/\.[a-z0-9]+$/i, '').replace(/\s+0?[123][a-z]?$/i, '').trim();
+    if (base) return cleanFile(base);
+  }
+  const [articulo, resto] = splitTitle(book.titulo);
+  const t = cleanFile(resto.toLowerCase());
+  if (!t) return cleanFile(book.id || 'libro');
+  return articulo ? cleanFile(t + ', ' + articulo.toLowerCase()) : t;
+}
+module.exports = { HEADERS, FIELDS, ESTADOS, norm, keyTitle, error, safeName, cleanBook, rowsToBooks, splitTitle, bookToRow, revision, readExcel, writeExcel, readJson, atomic, assertUnchanged, docxFields, buildDocx, docBaseName };

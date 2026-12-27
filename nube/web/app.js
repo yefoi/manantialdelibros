@@ -576,11 +576,59 @@
 
   /* ------------------------------------------- diagnóstico de archivos */
   function diagnosticoFila(it) {
+    if (it.archivo) {
+      return '<div class="revision-fila diagnostico-fila-archivo">' +
+        '<span class="texto"><span class="titulo">' + escap(it.texto || '') + '</span>' +
+        (it.detalle ? '<span class="sub">' + escap(it.detalle) + '</span>' : '') + '</span>' +
+        '<button type="button" class="boton boton-contorno boton-pequeno" data-asignar-archivo="' + escap(it.archivo) + '">Asignar…</button></div>';
+    }
     const etiqueta = it.id ? 'button' : 'div';
     return '<' + etiqueta + ' class="revision-fila ' + (it.id ? 'pulsable' : '') + '" ' +
       (it.id ? 'type="button" data-id="' + escap(it.id) + '"' : '') + '>' +
       '<span class="texto"><span class="titulo">' + escap(it.texto || '') + '</span>' +
       (it.detalle ? '<span class="sub">' + escap(it.detalle) + '</span>' : '') + '</span></' + etiqueta + '>';
+  }
+
+  let archivoPorAsignar = '';
+
+  function pintarAsignarResultados() {
+    const filtro = norm($('#asignarBuscar').value);
+    let lista = estado.libros;
+    if (filtro) {
+      lista = lista.filter((l) => norm([l.titulo, l.autor, l.editorial].join(' ')).includes(filtro));
+    }
+    const trozo = lista.slice().sort((a, b) => claveTitulo(a.titulo).localeCompare(claveTitulo(b.titulo), 'es')).slice(0, 60);
+    $('#asignarResultados').innerHTML = trozo.length ? trozo.map((l) =>
+      '<button type="button" class="revision-fila pulsable" data-asignar-libro="' + escap(l.id) + '">' +
+        '<span class="texto"><span class="titulo">' + escap(l.titulo) + '</span>' +
+        '<span class="sub">' + escap([l.autor, l.editorial, l.estado].filter(Boolean).join(' · ')) + '</span></span>' +
+        '<span class="donde">' + escap(tieneEstanteria(l) ? ubicacion(l).replace('Estantería ', 'Est. ') : '') + '</span></button>'
+    ).join('') : '<p class="revision-vacio">No hay libros que coincidan con la búsqueda.</p>';
+  }
+
+  function abrirAsignar(nombreArchivo) {
+    archivoPorAsignar = nombreArchivo;
+    $('#asignarArchivoNombre').textContent = 'Archivo: «' + nombreArchivo + '»';
+    $('#asignarError').hidden = true;
+    const ext = (nombreArchivo.match(/\.[^.]+$/) || [''])[0].toLowerCase();
+    const esDoc = ['.docx', '.pdf', '.txt', '.md'].includes(ext);
+    const sel = $('#asignarTipo');
+    Array.from(sel.options).forEach((opt) => {
+      opt.disabled = esDoc ? opt.value !== 'info' : opt.value === 'info';
+    });
+    if (esDoc) sel.value = 'info';
+    else if (/\s0?2[a-z]?\./i.test(nombreArchivo)) sel.value = 'contraportada';
+    else sel.value = 'portada';
+    const pista = nombreArchivo
+      .replace(/\.[^.]+$/, '')
+      .replace(/\s+0?[123][a-z]?$/i, '')
+      .replace(/,\s*(el|la|los|las|un|una)$/i, '')
+      .trim();
+    const hayPista = pista && estado.libros.some((l) => norm(l.titulo).includes(norm(pista)));
+    $('#asignarBuscar').value = hayPista ? pista : '';
+    pintarAsignarResultados();
+    $('#panelAsignar').showModal();
+    setTimeout(() => $('#asignarBuscar').focus(), 40);
   }
 
   function pintarDiagnostico() {
@@ -869,8 +917,18 @@
     }
 
     const t = s.tamanos || {};
-    filas.push(saludFila('ok', 'Almacenamiento en el servidor',
-      'Datos ' + tamano(t.datos) + ' · archivos ' + tamano(t.media) + ' · caché ' + tamano(t.cache)));
+    let detAlm = 'Datos ' + tamano(t.datos) + ' · archivos ' + tamano(t.media) + ' · caché ' + tamano(t.cache) +
+      (t.cacheLimite ? ' / ' + tamano(t.cacheLimite) : '');
+    let nivelAlm = 'ok';
+    if (t.limite > 0) {
+      const pct = Math.min(100, Math.round(((t.total || 0) / t.limite) * 100));
+      detAlm += ' · total ' + tamano(t.total) + ' de ' + tamano(t.limite) + ' (' + pct + '%)';
+      if (pct >= 90) { nivelAlm = 'mal'; problemas++; }
+      else if (pct >= 75) { nivelAlm = 'aviso'; problemas++; }
+    } else if (t.libreDisco > 0) {
+      detAlm += ' · libre ' + tamano(t.libreDisco);
+    }
+    filas.push(saludFila(nivelAlm, 'Almacenamiento en el servidor', detAlm));
 
     $('#saludLista').innerHTML = filas.join('');
     const resumen = $('#saludResumen');
@@ -1180,6 +1238,24 @@
       finally { boton.disabled = false; }
     });
 
+    $('#btnEmparejar').addEventListener('click', async () => {
+      const boton = $('#btnEmparejar');
+      boton.disabled = true;
+      toast('Buscando y emparejando archivos pendientes…');
+      try {
+        const res = await api('/api/emparejar', { method: 'POST' });
+        await cargarSesion();
+        await cargarLibros();
+        pintarAjustes();
+        cargarSalud();
+        toast(res.emparejados
+          ? res.emparejados + ' libro' + (res.emparejados === 1 ? '' : 's') + ' emparejado' + (res.emparejados === 1 ? '' : 's') +
+            (res.pendientes ? ' (' + res.pendientes + ' pendientes)' : '')
+          : 'No había archivos pendientes de emparejar automáticamente');
+      } catch (ex) { toast(ex.message, true); }
+      finally { boton.disabled = false; }
+    });
+
     $('#formOrigen').addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!origenActual || !origenActual.editable) return;
@@ -1435,8 +1511,39 @@
       if (fila) abrirDetalle(fila.dataset.id);
     });
     $('#diagnosticoLista').addEventListener('click', (e) => {
+      const btnAsignar = e.target.closest('[data-asignar-archivo]');
+      if (btnAsignar) { abrirAsignar(btnAsignar.dataset.asignarArchivo); return; }
       const fila = e.target.closest('[data-id]');
       if (fila) abrirDetalle(fila.dataset.id);
+    });
+    $('#asignarBuscar').addEventListener('input', pintarAsignarResultados);
+    $('#asignarResultados').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-asignar-libro]');
+      if (!btn || !archivoPorAsignar) return;
+      const libro = estado.libros.find((x) => x.id === btn.dataset.asignarLibro);
+      if (!libro) return;
+      const err = $('#asignarError');
+      err.hidden = true;
+      btn.disabled = true;
+      try {
+        const res = await api('/api/libros/' + encodeURIComponent(libro.id) + '/asignar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'If-Match': libro._revision || '' },
+          body: JSON.stringify({ archivo: archivoPorAsignar, tipo: $('#asignarTipo').value })
+        });
+        actualizarLibroLocal(res.libro);
+        $('#panelAsignar').close();
+        pintar(false); pintarPortadaDatos();
+        if ($('#panelRevision').open) {
+          try { estado.diagnostico = await api('/api/diagnostico'); } catch { /* nada */ }
+          pintarRevision();
+        }
+        toast('Archivo asignado a «' + res.libro.titulo + '»');
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+        btn.disabled = false;
+      }
     });
     $('#btnRevisionCsv').addEventListener('click', descargarRevisionCsv);
     $('#btnRevisionCerrar').addEventListener('click', () => $('#panelRevision').close());
@@ -1538,6 +1645,9 @@
     await cargarSesion();
     try { await cargarLibros(); } catch (e) { toast('No se pudo cargar el catálogo: ' + e.message, true); }
     conectarEventos();
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
     const m = /^#libro\/(.+)$/.exec(location.hash);
     if (m) abrirDetalle(decodeURIComponent(m[1]));
   })();

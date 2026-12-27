@@ -135,3 +135,24 @@ test('Gestión de socios desde Ajustes, roles, sesiones aisladas y autoría en h
   assert.equal((await fetch(root+'/api/historial',{headers:{Cookie:mariaCookie}})).status,401);
   assert.equal((await loginAs('maria','reseteada-maria-99')).status,401);
 });
+test('Endpoints de emparejado, asignación manual, cuota en salud y PWA (manifest, sw e iconos)',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'manantial-pwa-'));
+  const env={DATA_DIR:dir,CLOUD_PROVIDER:'independiente',DISK_LIMIT_MB:'1024',CACHE_MAX_MB:'200',ADMIN_PASSWORD:'password-larga-solo-pruebas',SESSION_SECRET:'0123456789abcdef0123456789abcdef',HOST:'127.0.0.1',PORT:'0'};
+  const app=createApp(env);const addr=await app.start();const root='http://127.0.0.1:'+addr.port;
+  t.after(async()=>{await app.close();fs.rmSync(dir,{recursive:true,force:true});});
+  const man=await fetch(root+'/manifest.webmanifest');assert.equal(man.status,200);assert.match(man.headers.get('content-type'),/manifest\+json/);
+  const manJson=await man.json();assert.equal(manJson.display,'standalone');assert.ok(manJson.icons.length>=3);
+  assert.equal((await fetch(root+'/sw.js')).status,200);
+  for(const ic of manJson.icons)assert.equal((await fetch(root+ic.src)).status,200);
+  const cookie=await login(root),headers={Cookie:cookie,'Content-Type':'application/json'};
+  const salud=await(await fetch(root+'/api/salud',{headers:{Cookie:cookie}})).json();
+  assert.equal(salud.tamanos.limite,1024*1024*1024);assert.equal(salud.tamanos.cacheLimite,200*1024*1024);
+  const added=await fetch(root+'/api/libros',{method:'POST',headers,body:JSON.stringify({titulo:'Libro PWA',sinopsis:'Sinopsis inicial'})});
+  let b=(await added.json()).libro;assert.ok(b.infoArchivo.endsWith('.docx'));
+  const img=await sharp({create:{width:20,height:30,channels:3,background:'#4c6e87'}}).jpeg().toBuffer();
+  fs.writeFileSync(path.join(dir,'media','foto suelta.jpg'),img);
+  await fetch(root+'/api/sync',{method:'POST',headers:{Cookie:cookie}});
+  const emp=await(await fetch(root+'/api/emparejar',{method:'POST',headers:{Cookie:cookie}})).json();assert.equal(emp.ok,true);
+  const asig=await fetch(root+'/api/libros/'+b.id+'/asignar',{method:'POST',headers:{...headers,'If-Match':b._revision},body:JSON.stringify({archivo:'foto suelta.jpg',tipo:'portada'})});
+  assert.equal(asig.status,200);b=(await asig.json()).libro;assert.deepEqual(b.portadas,['foto suelta.jpg']);
+});

@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 const { createProvider } = require('./proveedores.cjs');
 const { Catalogo } = require('./catalogo.cjs');
 const { error, writeExcel, safeName, readJson, atomic } = require('./modelo.cjs');
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8' };
 function parseGoogleId(raw, kind) {
   const s = String(raw || '').trim();
   if (!s) throw error(kind === 'sheet' ? 'Indica el enlace o ID de la hoja de Google Sheets.' : 'Indica el enlace o ID de la carpeta de Google Drive.');
@@ -55,7 +55,11 @@ function createApp(env = process.env, deps = {}) {
     const payload = 'data: ' + JSON.stringify({ version }) + '\n\n';
     for (const res of sseClients) { try { res.write(payload); } catch { sseClients.delete(res); } }
   }
-  const catalog = new Catalogo(provider, dataDir, source, { onChange: broadcast });
+  const catalog = new Catalogo(provider, dataDir, source, {
+    onChange: broadcast,
+    cacheMaxMb: env.CACHE_MAX_MB || (env.LOW_MEMORY === 'true' ? 250 : 400),
+    diskLimitMb: env.DISK_LIMIT_MB || 0
+  });
   function currentOrigen() {
     if (providerKey === 'google') {
       const sheetId = effectiveEnv.GOOGLE_SHEET_ID || '';
@@ -122,7 +126,7 @@ function createApp(env = process.env, deps = {}) {
   }
   function cookie(value, age) { return 'manantial=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + age + (publicUrl.protocol === 'https:' ? '; Secure' : ''); }
   function send(res, status, body, headers = {}) {
-    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; font-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'", ...headers });
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; font-src 'self'; script-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'", ...headers });
     res.end(Buffer.isBuffer(body) ? body : JSON.stringify(body));
   }
   async function body(req, limit = 32 * 1024 * 1024) {
@@ -262,6 +266,7 @@ function createApp(env = process.env, deps = {}) {
           return send(res, 200, { usuarios: publicUsers() });
         }
         if (method === 'POST' && route === '/api/sync') { await catalog.sync(); return send(res, 200, { ok: true }); }
+        if (method === 'POST' && route === '/api/emparejar') { return send(res, 200, { ok: true, ...(await catalog.linkPending()) }); }
         if (method === 'GET' && route === '/api/origen') return send(res, 200, { ...currentOrigen(), editable: currentOrigen().editable && isAdmin });
         if (method === 'POST' && route === '/api/origen') {
           if (!isAdmin) throw error('Solo el administrador puede cambiar los enlaces de la nube.', 403);
@@ -304,14 +309,18 @@ function createApp(env = process.env, deps = {}) {
         if (method === 'POST' && route === '/api/importar') { const form = await multipart(req); const file = form.get('archivo'); if (!file || typeof file.arrayBuffer !== 'function') throw error('Selecciona un Excel .xlsx.'); return send(res, 200, { total: await catalog.import(Buffer.from(await file.arrayBuffer()), actor) }); }
         if (method === 'POST' && route === '/api/archivos') { const form = await multipart(req); const files = form.getAll('archivos'); if (!files.length || files.length > 100) throw error('Selecciona entre 1 y 100 archivos por envío.'); const items = []; for (const f of files) { if (!f.name || !safeName(f.name)) throw error('Archivo no válido.'); items.push({ name: f.name, buffer: Buffer.from(await f.arrayBuffer()) }); } return send(res, 200, await catalog.bulk(items, actor)); }
         if (method === 'POST' && route === '/api/libros') return send(res, 201, { libro: await catalog.add(await json(req), actor) });
-        const match = route.match(/^\/api\/libros\/([a-zA-Z0-9_-]{1,80})(\/media)?$/);
+        const match = route.match(/^\/api\/libros\/([a-zA-Z0-9_-]{1,80})(\/media|\/asignar)?$/);
         if (match && method === 'PATCH' && !match[2]) return send(res, 200, { libro: await catalog.patch(match[1], await json(req), req.headers['if-match'], actor) });
-        if (match && method === 'POST' && match[2]) {
+        if (match && method === 'POST' && match[2] === '/media') {
           const form = await multipart(req), file = form.get('archivo');
           if (!file?.name || typeof file.arrayBuffer !== 'function') throw error('Selecciona un archivo.');
           return send(res, 200, { libro: await catalog.upload(match[1], form.get('tipo'), Buffer.from(await file.arrayBuffer()), path.extname(file.name).toLowerCase(), req.headers['if-match'], actor) });
         }
-        if (match && method === 'DELETE' && match[2]) {
+        if (match && method === 'POST' && match[2] === '/asignar') {
+          const input = await json(req);
+          return send(res, 200, { libro: await catalog.assignMedia(match[1], input.archivo, input.tipo, req.headers['if-match'], actor) });
+        }
+        if (match && method === 'DELETE' && match[2] === '/media') {
           const archivo = url.searchParams.get('archivo') || '';
           return send(res, 200, { libro: await catalog.removeMedia(match[1], archivo, req.headers['if-match'], actor) });
         }
