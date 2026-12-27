@@ -181,7 +181,8 @@ html[data-tema="oscuro"] .fundacion-logo { filter: brightness(0) invert(1); opac
 .portada.con-filtros { padding: 18px 20px 18px; }
 .portada.con-filtros .portada-logo,
 .portada.con-filtros .portada-lema,
-.portada.con-filtros .portada-antetitulo { display: none; }
+.portada.con-filtros .portada-antetitulo,
+.portada.con-filtros .portada-ultimo { display: none; }
 .portada.con-filtros h1 { font-size: clamp(1.3rem, 3vw, 1.75rem); }
 .portada.con-filtros h1::after { display: none; }
 .portada.con-filtros .buscador { margin-top: 14px; }
@@ -227,6 +228,13 @@ html[data-tema="oscuro"] .fundacion-logo { filter: brightness(0) invert(1); opac
 .portada-datos .n-disponible { color: var(--disponible); }
 .portada-datos .n-prestado { color: var(--prestado); }
 .portada-datos .n-donado { color: var(--donado); }
+.portada-ultimo { margin: 6px 0 0; color: var(--tinta-tenue); font-size: .78rem; }
+.portada-ultimo-btn {
+  border: 0; background: transparent; padding: 0; color: var(--azul-oscuro); font: inherit; font-weight: 600;
+  cursor: pointer; text-decoration: underline; text-decoration-color: var(--borde-fuerte); text-underline-offset: 2px;
+}
+.portada-ultimo-btn:hover { color: var(--azul); text-decoration-color: var(--azul); }
+html[data-tema="oscuro"] .portada-ultimo-btn { color: var(--azul); }
 .aviso-conexion { max-width: 620px; margin: 16px auto 0; text-align: left; }
 
 /* ---------------------------------------------------------------- filtros */

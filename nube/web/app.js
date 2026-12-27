@@ -316,6 +316,28 @@
       '<b>' + conPortada.toLocaleString('es-ES') + '</b> con portada';
     const prov = estado.sesion.proveedor ? ' · ' + estado.sesion.proveedor : '';
     $('#pieNota').textContent = 'Catálogo con ' + libs.length.toLocaleString('es-ES') + ' libros' + prov + '.';
+    const boxUlt = $('#ultimoLibro');
+    if (boxUlt) {
+      let ultimo = null;
+      let mejorFecha = '';
+      for (const l of libs) {
+        const f = String(l.fechaEntrada || '').trim();
+        if (/^\d{4}-\d{2}-\d{2}/.test(f)) {
+          const iso = f.slice(0, 10);
+          if (!ultimo || iso >= mejorFecha) { mejorFecha = iso; ultimo = l; }
+        }
+      }
+      if (!ultimo && libs.length) ultimo = libs[libs.length - 1];
+      if (ultimo) {
+        const fechaBonita = mejorFecha ? mejorFecha.split('-').reverse().join('/') : '';
+        boxUlt.innerHTML = 'Último libro añadido: <button type="button" class="portada-ultimo-btn" data-id="' +
+          escap(ultimo.id) + '">«' + escap(ultimo.titulo) + '»</button>' +
+          (fechaBonita ? ' · ' + escap(fechaBonita) : '');
+        boxUlt.hidden = false;
+      } else {
+        boxUlt.hidden = true;
+      }
+    }
   }
 
   function pintarFiltrosCategoria() {
@@ -1376,6 +1398,10 @@
     $('#selOrden').addEventListener('change', (e) => { estado.filtros.orden = e.target.value; pintar(true); });
     $('#chkPortada').addEventListener('change', (e) => { estado.filtros.soloPortada = e.target.checked; pintar(true); });
     $('#btnMas').addEventListener('click', () => { estado.visibles += LOTE; pintar(false); });
+    $('#ultimoLibro').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-id]');
+      if (btn) abrirDetalle(btn.dataset.id);
+    });
 
     // Tema claro / oscuro y vista Portadas / Lista
     $('#btnTema').addEventListener('click', () => aplicarTema(estado.tema === 'oscuro' ? 'claro' : 'oscuro'));
