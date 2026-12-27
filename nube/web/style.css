@@ -174,7 +174,7 @@ html[data-tema="oscuro"] .fundacion-logo { filter: brightness(0) invert(1); opac
 
 /* ---------------------------------------------------------------- portada */
 .portada {
-  max-width: 780px; margin: 0 auto; padding: clamp(30px, 5vw, 60px) 20px clamp(22px, 3.6vw, 36px);
+  max-width: 780px; margin: 0 auto; padding: clamp(20px, 3.2vw, 38px) 20px clamp(16px, 2.4vw, 24px);
   text-align: center;
   transition: padding .2s ease;
 }
@@ -188,28 +188,28 @@ html[data-tema="oscuro"] .fundacion-logo { filter: brightness(0) invert(1); opac
 .portada.con-filtros .buscador { margin-top: 14px; }
 .portada.con-filtros .portada-datos { margin-top: 10px; }
 .portada-logo {
-  width: clamp(88px, 14vw, 124px); height: auto; margin: 0 auto 22px; display: block;
-  filter: drop-shadow(0 10px 22px rgba(28, 49, 70, .18));
+  width: clamp(74px, 10vw, 100px); height: auto; margin: 0 auto 14px; display: block;
+  filter: drop-shadow(0 8px 18px rgba(28, 49, 70, .16));
 }
 .portada h1 {
-  font-size: clamp(1.9rem, 6vw, 3.1rem); font-weight: 700; letter-spacing: -.005em;
+  font-size: clamp(1.75rem, 4.8vw, 2.6rem); font-weight: 700; letter-spacing: -.005em;
 }
 .portada h1::after {
-  content: ""; display: block; width: 58px; height: 2px; border-radius: 2px;
-  background: var(--azul); opacity: .35; margin: 20px auto 0;
+  content: ""; display: block; width: 52px; height: 2px; border-radius: 2px;
+  background: var(--azul); opacity: .35; margin: 12px auto 0;
 }
 .portada-antetitulo {
-  margin: 0 0 14px; font-family: var(--titulo); font-size: clamp(.62rem, 1.5vw, .72rem);
+  margin: 0 0 8px; font-family: var(--titulo); font-size: clamp(.62rem, 1.5vw, .72rem);
   font-weight: 600; letter-spacing: .3em; text-transform: uppercase; color: var(--azul);
   padding-left: .3em;
 }
 .portada-lema {
-  margin: 20px auto 0; max-width: 48ch; color: var(--tinta-suave);
-  font-family: var(--serif); font-size: 1.06rem; line-height: 1.7;
+  margin: 12px auto 0; max-width: 62ch; color: var(--tinta-suave);
+  font-family: var(--serif); font-size: .92rem; line-height: 1.52;
 }
 .buscador {
   display: flex; align-items: center; gap: 10px;
-  margin: 30px auto 0; max-width: 620px; padding: 6px 8px 6px 18px;
+  margin: 18px auto 0; max-width: 620px; padding: 6px 8px 6px 18px;
   background: var(--superficie); border: 1px solid var(--borde);
   border-radius: 999px; box-shadow: var(--sombra);
   transition: border-color .16s ease, box-shadow .16s ease;
@@ -223,7 +223,7 @@ html[data-tema="oscuro"] .fundacion-logo { filter: brightness(0) invert(1); opac
   width: 30px; height: 30px; border-radius: 50%; cursor: pointer; line-height: 1; font-size: 1.1rem;
 }
 .buscador .limpiar:hover { background: var(--borde); color: var(--tinta); }
-.portada-datos { margin: 20px 0 0; color: var(--tinta-tenue); font-size: .86rem; letter-spacing: .01em; }
+.portada-datos { margin: 14px 0 0; color: var(--tinta-tenue); font-size: .84rem; letter-spacing: .01em; }
 .portada-datos b { color: var(--azul-oscuro); font-weight: 600; }
 .portada-datos .n-disponible { color: var(--disponible); }
 .portada-datos .n-prestado { color: var(--prestado); }
