@@ -492,6 +492,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   background: rgba(20, 32, 44, .76); color: #fff; pointer-events: none;
   opacity: .88; transition: opacity .15s ease;
 }
+.detalle-tipo-pista {
+  position: absolute; left: 10px; top: 10px;
+  padding: 4px 10px; border-radius: 999px; font-size: .72rem; font-weight: 600;
+  background: rgba(20, 32, 44, .76); color: #fff; pointer-events: none;
+  letter-spacing: .02em;
+}
 .detalle-principal:hover .detalle-zoom-pista { opacity: 1; }
 .detalle-miniaturas { display: flex; flex-wrap: wrap; gap: 8px; }
 .detalle-miniaturas button {

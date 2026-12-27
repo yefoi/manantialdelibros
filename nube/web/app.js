@@ -103,7 +103,7 @@
     if (res) res(valor);
   }
 
-  function confirmarModal({ titulo = 'Confirmar', mensaje = '', textoAceptar = 'Confirmar', peligro = false }) {
+  function confirmarModal({ titulo = 'Confirmar', mensaje = '', textoAceptar = 'Confirmar', peligro = false, soloAviso = false }) {
     return new Promise((resolve) => {
       modalResolver = resolve;
       modalModo = 'confirm';
@@ -113,6 +113,7 @@
       $('#modalCampoCaja').hidden = true;
       $('#modalInput').required = false;
       $('#modalError').hidden = true;
+      $('#btnModalCancelar').hidden = !!soloAviso;
       const btn = $('#btnModalAceptar');
       btn.textContent = textoAceptar;
       btn.className = 'boton ' + (peligro ? 'boton-peligro' : 'boton-principal');
@@ -130,6 +131,7 @@
       $('#modalMensaje').textContent = mensaje;
       $('#modalCampoEtiqueta').textContent = etiqueta;
       $('#modalCampoCaja').hidden = false;
+      $('#btnModalCancelar').hidden = false;
       const inp = $('#modalInput');
       inp.value = '';
       inp.type = 'password';
@@ -407,7 +409,7 @@
         <div class="detalle-imagenes">
           <div class="detalle-principal${activa ? ' ampliable' : ''}" id="detPrincipal">
             ${activa
-              ? `<img id="detImagen" src="${urlMedia('img', activa.nombre)}" data-fallback="${img(activa.nombre)}" alt="${escap(activa.tipo)} de ${escap(l.titulo)}"><span class="detalle-zoom-pista">Ampliar</span>`
+              ? `<img id="detImagen" src="${urlMedia('img', activa.nombre)}" data-fallback="${img(activa.nombre)}" alt="${escap(activa.tipo)} de ${escap(l.titulo)}"><span class="detalle-tipo-pista">${escap(activa.tipo)}</span><span class="detalle-zoom-pista">Ampliar</span>`
               : cubiertaTipograficaHTML(l)}
           </div>
           <div class="detalle-miniaturas" id="detMiniaturas">
@@ -417,7 +419,7 @@
                 ${socio ? `<span class="quitar" data-quitar="${escap(im.nombre)}" title="Quitar imagen">×</span>` : ''}
               </button>`).join('')}
           </div>
-          <p class="nota">${imagenes.length ? imagenes.length + ' imagen(es) · toca la imagen para ampliar' : 'Este libro todavía no tiene foto'}</p>
+          <p class="nota">${imagenes.length ? escap(activa.tipo) + ' · ' + imagenes.length + (imagenes.length === 1 ? ' imagen' : ' imágenes') + ' · toca para ampliar' : 'Este libro todavía no tiene foto'}</p>
         </div>
 
         <div class="detalle-info">
@@ -1307,6 +1309,41 @@
     $('#btnTema').addEventListener('click', () => aplicarTema(estado.tema === 'oscuro' ? 'claro' : 'oscuro'));
     $('#btnVistaRejilla').addEventListener('click', () => aplicarVista('rejilla'));
     $('#btnVistaLista').addEventListener('click', () => aplicarVista('lista'));
+
+    // Instalación de la app web (PWA) en PC y móvil
+    let eventoInstalacion = null;
+    const btnInstalar = $('#btnInstalar');
+    const yaInstalada = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+    const esIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (btnInstalar && !yaInstalada()) {
+      if (esIOS) btnInstalar.hidden = false;
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        eventoInstalacion = e;
+        if (!yaInstalada()) btnInstalar.hidden = false;
+      });
+      window.addEventListener('appinstalled', () => {
+        eventoInstalacion = null;
+        btnInstalar.hidden = true;
+        toast('Manantial de Libros instalada');
+      });
+      btnInstalar.addEventListener('click', async () => {
+        if (eventoInstalacion) {
+          const ev = eventoInstalacion;
+          eventoInstalacion = null;
+          btnInstalar.hidden = true;
+          ev.prompt();
+          try { await ev.userChoice; } catch { /* ignorar */ }
+        } else if (esIOS) {
+          await confirmarModal({
+            titulo: 'Instalar en iPhone o iPad',
+            mensaje: 'En Safari, pulsa el botón Compartir (el cuadrado con la flecha hacia arriba) en la barra inferior y elige «Añadir a pantalla de inicio».',
+            textoAceptar: 'Entendido',
+            soloAviso: true
+          });
+        }
+      });
+    }
 
     // Chips de filtros activos
     $('#chipsFiltros').addEventListener('click', (e) => {
