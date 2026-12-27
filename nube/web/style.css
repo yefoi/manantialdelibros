@@ -622,6 +622,32 @@ body.socio .solo-socios-detalle { display: block; }
 .actividad-tabla tbody tr:last-child td { border-bottom: 0; }
 .actividad-tabla td.num, .actividad-tabla th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .actividad-tabla small { display: block; color: var(--tinta-tenue); font-size: .72rem; }
+.mi-actividad-metricas {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px;
+}
+.mi-metrica {
+  padding: 11px 12px; border: 1px solid var(--borde); border-radius: 10px;
+  background: var(--papel); min-width: 0;
+}
+.mi-metrica span {
+  display: block; font-size: .68rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--tinta-tenue);
+}
+.mi-metrica b {
+  display: block; margin-top: 4px; font-family: var(--titulo); font-size: 1.25rem;
+  color: var(--tinta); font-variant-numeric: tabular-nums;
+}
+.mi-metrica-btn {
+  display: block; width: 100%; margin-top: 4px; padding: 0; border: 0; background: transparent;
+  text-align: left; font-family: var(--titulo); font-size: .88rem; font-weight: 600;
+  color: var(--azul); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mi-metrica-btn:hover { text-decoration: underline; }
+.mi-metrica small { display: block; margin-top: 2px; font-size: .74rem; color: var(--tinta-tenue); }
+.mi-actividad-lista { max-height: 30vh; margin: 12px 0 0; }
+@media (max-width: 560px) {
+  .mi-actividad-metricas { grid-template-columns: 1fr; }
+}
 .archivo-form { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .foto-previa {
   display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 6px 8px;

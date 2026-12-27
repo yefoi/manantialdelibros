@@ -170,7 +170,7 @@
     <button class="ajustes-tab activa" type="button" role="tab" aria-selected="true" data-tab-ajustes="catalogo">Catálogo</button>
     <button class="ajustes-tab" type="button" role="tab" aria-selected="false" data-tab-ajustes="nube" id="tabBtnNube" hidden>Nube</button>
     <button class="ajustes-tab" type="button" role="tab" aria-selected="false" data-tab-ajustes="socios" id="tabBtnSocios" hidden>Socios</button>
-    <button class="ajustes-tab" type="button" role="tab" aria-selected="false" data-tab-ajustes="cuenta" id="tabBtnCuenta" hidden>Mi clave</button>
+    <button class="ajustes-tab" type="button" role="tab" aria-selected="false" data-tab-ajustes="cuenta" id="tabBtnCuenta">Mi actividad</button>
     <button class="ajustes-tab" type="button" role="tab" aria-selected="false" data-tab-ajustes="sistema">Sistema</button>
   </div>
   <div class="panel-cuerpo formulario">
@@ -294,7 +294,17 @@
     </div>
 
     <div class="ajustes-panel" data-panel-ajustes="cuenta" hidden>
-      <div class="detalle-seccion detalle-seccion-primera" id="seccionMiClave" hidden>
+      <div class="detalle-seccion detalle-seccion-primera" id="seccionMiActividad">
+        <h3>Mi actividad</h3>
+        <p class="nota" id="miActividadResumen"></p>
+        <div class="mi-actividad-metricas" id="miActividadMetricas"></div>
+        <div class="revision-lista mi-actividad-lista" id="miActividadLista"></div>
+        <div class="formulario-acciones ajustes-acciones">
+          <button class="boton boton-contorno boton-pequeno" type="button" id="btnVerMiHistorial">Ver todo mi historial</button>
+        </div>
+      </div>
+
+      <div class="detalle-seccion" id="seccionMiClave" hidden>
         <h3>Cambiar mi contraseña</h3>
         <p class="nota">Tu nueva contraseña debe tener al menos 8 caracteres. Al guardarla se cerrarán tus otras sesiones abiertas.</p>
         <form class="archivo-form" id="formMiClave">

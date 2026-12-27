@@ -662,14 +662,60 @@
     $('#seccionActividad').hidden = !s.esAdmin;
     $('#seccionMiClave').hidden = !(s.logueado && !s.principal);
     $('#tabBtnSocios').hidden = !s.esAdmin;
-    $('#tabBtnCuenta').hidden = !(s.logueado && !s.principal);
+    $('#tabBtnCuenta').hidden = !s.logueado;
     const tieneLibros = estado.libros.length > 0;
     $('#btnImportarExcel').disabled = tieneLibros;
     $('#archivoImportar').disabled = tieneLibros;
     $('#importarNota').textContent = tieneLibros
       ? 'El catálogo ya tiene ' + estado.libros.length.toLocaleString('es-ES') + ' libros. La importación inicial solo se habilita con el catálogo vacío para proteger las ediciones.'
       : 'Selecciona el Excel preparado (manantial-nube.xlsx) o el listado original con columnas A:K.';
+    pintarMiActividad();
     activarTabAjustes(estado.tabAjustes);
+  }
+
+  function pintarMiActividad() {
+    const s = estado.sesion;
+    const met = $('#miActividadMetricas');
+    const lst = $('#miActividadLista');
+    const res = $('#miActividadResumen');
+    if (!met || !lst || !res) return;
+    if (!s.logueado || !s.usuario) {
+      res.textContent = '';
+      met.innerHTML = '';
+      lst.innerHTML = '';
+      return;
+    }
+    const yo = String(s.usuario).trim().toLowerCase();
+    const hace30d = Date.now() - 30 * 86400000;
+    const misLibros = estado.libros
+      .filter((l) => l._meta && l._meta.origen === 'web' && String(l._meta.creadoPor || '').trim().toLowerCase() === yo)
+      .slice()
+      .sort((a, b) => String((b._meta && b._meta.creadoEn) || '').localeCompare(String((a._meta && a._meta.creadoEn) || '')));
+    const en30d = misLibros.filter((l) => {
+      const ts = Date.parse((l._meta && l._meta.creadoEn) || '');
+      return Number.isFinite(ts) && ts >= hace30d;
+    }).length;
+    const ultimo = misLibros[0] || null;
+    res.textContent = misLibros.length
+      ? 'Resumen de los libros que has dado de alta desde la web con tu cuenta «' + s.usuario + '».'
+      : 'Todavía no has dado de alta ningún libro desde la web con tu cuenta «' + s.usuario + '».';
+    met.innerHTML =
+      '<div class="mi-metrica"><span>Libros añadidos</span><b>' + misLibros.length.toLocaleString('es-ES') + '</b></div>' +
+      '<div class="mi-metrica"><span>Últimos 30 días</span><b>' + en30d.toLocaleString('es-ES') + '</b></div>' +
+      '<div class="mi-metrica"><span>Último subido</span>' +
+        (ultimo
+          ? '<button type="button" class="mi-metrica-btn" data-id="' + escap(ultimo.id) + '" title="' + escap(ultimo.titulo) + '">' + escap(ultimo.titulo) + '</button>' +
+            '<small>' + escap(ultimo._meta && ultimo._meta.creadoEn ? fechaHora(ultimo._meta.creadoEn) : (ultimo.fechaEntrada || '')) + '</small>'
+          : '<b>—</b>') +
+      '</div>';
+    lst.innerHTML = misLibros.length ? misLibros.slice(0, 200).map((l) => {
+      const fecha = (l._meta && l._meta.creadoEn) ? fechaHora(l._meta.creadoEn) : (l.fechaEntrada || '');
+      const donde = [fecha, tieneEstanteria(l) ? ubicacion(l).replace('Estantería ', 'Est. ') : '', l.estado || ''].filter(Boolean).join(' · ');
+      return '<button type="button" class="revision-fila pulsable" data-id="' + escap(l.id) + '">' +
+        '<span class="texto"><span class="titulo">' + escap(l.titulo) + '</span>' +
+        '<span class="sub">' + escap([l.autor, l.editorial, l.signatura].filter(Boolean).join(' · ')) + '</span></span>' +
+        '<span class="donde">' + escap(donde) + '</span></button>';
+    }).join('') : '<p class="revision-vacio">Cuando añadas libros desde «Añadir libro», aparecerán listados aquí.</p>';
   }
 
   function pintarUsuarios(lista) {
@@ -800,8 +846,8 @@
     });
   }
 
-  function abrirAjustes() {
-    estado.tabAjustes = 'catalogo';
+  function abrirAjustes(tabInicial) {
+    estado.tabAjustes = tabInicial || 'catalogo';
     pintarAjustes();
     $('#origenEstado').hidden = true;
     $('#origenError').hidden = true;
@@ -1737,9 +1783,9 @@
       inp.focus();
     });
     $('#panelAcceso').addEventListener('close', resetVerClave);
-    $('#btnAjustes').addEventListener('click', () => { if (estado.sesion.logueado) abrirAjustes(); });
+    $('#btnAjustes').addEventListener('click', () => { if (estado.sesion.logueado) abrirAjustes('catalogo'); });
     $('#btnAcceso').addEventListener('click', () => {
-      if (estado.sesion.logueado) { abrirAjustes(); return; }
+      if (estado.sesion.logueado) { abrirAjustes('cuenta'); return; }
       $('#accesoError').hidden = true;
       resetVerClave();
       $('#panelAcceso').showModal();
@@ -1881,6 +1927,24 @@
     $('#btnSaludRefrescar').addEventListener('click', cargarSalud);
     $('#btnActividadRefrescar').addEventListener('click', cargarActividad);
     $('#btnActividadCsv').addEventListener('click', descargarActividadCsv);
+    const abrirDesdeMiActividad = (e) => {
+      const el = e.target.closest('[data-id]');
+      if (!el) return;
+      $('#panelAjustes').close();
+      abrirDetalle(el.dataset.id);
+    };
+    $('#miActividadMetricas').addEventListener('click', abrirDesdeMiActividad);
+    $('#miActividadLista').addEventListener('click', abrirDesdeMiActividad);
+    $('#btnVerMiHistorial').addEventListener('click', async () => {
+      const yo = estado.sesion.usuario || '';
+      $('#panelAjustes').close();
+      await abrirHistorial();
+      const sel = $('#historialUsuario');
+      if (sel && yo && Array.from(sel.options).some((o) => o.value === yo)) {
+        sel.value = yo;
+        pintarHistorial();
+      }
+    });
 
     $$('[data-ver-clave]').forEach((btn) => btn.addEventListener('click', () => {
       const inp = $('#' + btn.dataset.verClave);
