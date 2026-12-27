@@ -30,6 +30,9 @@
       <svg class="tema-luna" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <svg class="tema-sol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
     </button>
+    <button class="tema-boton solo-socios" id="btnGuia" type="button" hidden aria-label="Cómo funciona la biblioteca" title="Cómo funciona · Guía del taller">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.4 9.3a2.8 2.8 0 0 1 5.3 1.1c0 1.8-2.4 2.3-2.4 3.9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12.3" cy="17.6" r="1.1" fill="currentColor"/></svg>
+    </button>
     <button class="menu-boton" id="btnMenu" type="button" aria-label="Abrir menú" aria-expanded="false" aria-controls="cabeceraAcciones">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
     </button>
@@ -540,6 +543,186 @@
   </div>
   <div class="visor-lienzo" id="visorLienzo">
     <img id="visorImg" alt="">
+  </div>
+</dialog>
+
+<!-- ------------------------------ guía visual: cómo funciona ------------------------------ -->
+<dialog class="panel panel-guia" id="panelGuia" aria-labelledby="guiaTitulo">
+  <div class="panel-cabecera">
+    <p class="panel-etiqueta">Cómo funciona · Guía del taller</p>
+    <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+  </div>
+  <div class="panel-cuerpo">
+    <div class="guia-intro">
+      <h2 id="guiaTitulo">Todo lo que la web hace automáticamente</h2>
+      <p class="ayuda">Cuando añades o editas un libro desde aquí, la web mantiene ordenados Google Sheets y la carpeta de Drive sin trabajo extra.</p>
+    </div>
+
+    <div class="guia-flujo" aria-label="Esquema del flujo de trabajo">
+      <div class="guia-paso">
+        <svg class="guia-flujo-ico" viewBox="0 0 72 56" aria-hidden="true">
+          <rect class="gi-hoja" x="6" y="6" width="60" height="44" rx="8"/>
+          <rect class="gi-azul-suave" x="12" y="13" width="22" height="30" rx="4"/>
+          <path class="gi-trazo-azul" d="M23 23v10M18 28h10"/>
+          <rect class="gi-linea" x="40" y="16" width="20" height="4" rx="2"/>
+          <rect class="gi-linea-suave" x="40" y="24" width="16" height="3.5" rx="1.8"/>
+          <rect class="gi-linea-suave" x="40" y="31" width="18" height="3.5" rx="1.8"/>
+          <circle class="gi-verde" cx="56" cy="42" r="7"/>
+          <path class="gi-blanco" d="M53 42l2 2 4-4"/>
+        </svg>
+        <strong>1. En la web</strong>
+        <span>Rellenas la ficha y adjuntas portada o contraportada (opcional).</span>
+      </div>
+
+      <div class="guia-flecha" aria-hidden="true">
+        <svg viewBox="0 0 36 24"><path class="gi-trazo-suave" d="M4 9h26m-5-5 5 5-5 5M32 15H6m5-5-5 5 5 5"/></svg>
+        <span>auto</span>
+      </div>
+
+      <div class="guia-paso">
+        <svg class="guia-flujo-ico" viewBox="0 0 72 56" aria-hidden="true">
+          <rect class="gi-hoja" x="8" y="6" width="56" height="44" rx="8"/>
+          <rect class="gi-verde-suave" x="13" y="12" width="46" height="9" rx="3"/>
+          <path class="gi-grid-trazo" d="M13 26h46M13 33h46M13 40h46M29 21v23M45 21v23"/>
+          <rect class="gi-verde" x="15" y="27.5" width="12" height="4" rx="2"/>
+          <rect class="gi-azul-suave" x="31" y="27.5" width="12" height="4" rx="2"/>
+          <rect class="gi-ambar-suave" x="47" y="27.5" width="10" height="4" rx="2"/>
+        </svg>
+        <strong>2. Google Sheets</strong>
+        <span>Se crea o actualiza la fila en <code>Catalogo</code> con su fecha e ID.</span>
+      </div>
+
+      <div class="guia-flecha guia-mas" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path class="gi-trazo-suave" d="M12 5v14M5 12h14"/></svg>
+      </div>
+
+      <div class="guia-paso">
+        <svg class="guia-flujo-ico" viewBox="0 0 72 56" aria-hidden="true">
+          <path class="gi-carpeta" d="M8 14a5 5 0 0 1 5-5h14l5 5h27a5 5 0 0 1 5 5v25a5 5 0 0 1-5 5H13a5 5 0 0 1-5-5V14Z"/>
+          <rect class="gi-hoja" x="14" y="23" width="13" height="19" rx="2.5"/>
+          <rect class="gi-azul" x="16.5" y="26" width="8" height="8" rx="1.5"/>
+          <rect class="gi-hoja" x="30" y="23" width="13" height="19" rx="2.5"/>
+          <rect class="gi-ambar" x="32.5" y="26" width="8" height="8" rx="1.5"/>
+          <rect class="gi-hoja" x="46" y="23" width="13" height="19" rx="2.5"/>
+          <path class="gi-trazo-azul" d="M49 28h7M49 32h7M49 36h5"/>
+        </svg>
+        <strong>3. Carpeta de Drive</strong>
+        <span>Se guardan <code>01.jpg</code>, <code>02.jpg</code> y se crea <code>03.docx</code> solo.</span>
+      </div>
+    </div>
+
+    <div class="guia-rejilla">
+      <article class="guia-tarjeta">
+        <div class="guia-dibujo" aria-hidden="true">
+          <svg viewBox="0 0 88 64">
+            <rect class="gi-hoja" x="16" y="6" width="44" height="52" rx="6"/>
+            <rect class="gi-azul" x="22" y="12" width="24" height="8" rx="3"/>
+            <text class="gi-etiqueta-blanca" x="34" y="18.2" text-anchor="middle">.DOCX</text>
+            <rect class="gi-linea" x="22" y="26" width="32" height="3.5" rx="1.8"/>
+            <rect class="gi-linea-suave" x="22" y="33" width="26" height="3" rx="1.5"/>
+            <rect class="gi-linea-suave" x="22" y="39" width="30" height="3" rx="1.5"/>
+            <rect class="gi-linea-suave" x="22" y="45" width="22" height="3" rx="1.5"/>
+            <circle class="gi-verde" cx="62" cy="46" r="11"/>
+            <path class="gi-blanco" d="M57 46l3.3 3.3L67 42.5"/>
+          </svg>
+        </div>
+        <div class="guia-texto">
+          <h3>El archivo .docx se crea y actualiza solo</h3>
+          <p>Al añadir o editar un libro, la web genera automáticamente su documento <code>.docx</code> en Drive con los 5 campos en el orden del taller: <strong>Título, Autor, Páginas, Editorial y Sinopsis</strong>.</p>
+        </div>
+      </article>
+
+      <article class="guia-tarjeta">
+        <div class="guia-dibujo" aria-hidden="true">
+          <svg viewBox="0 0 88 64">
+            <rect class="gi-azul-suave" x="5" y="14" width="22" height="34" rx="4"/>
+            <rect class="gi-azul" x="9" y="20" width="14" height="3.5" rx="1.5"/>
+            <rect class="gi-azul" x="9" y="26" width="10" height="2.8" rx="1.4"/>
+            <path class="gi-trazo-suave" d="M31 31h9m-3.5-3.5 3.5 3.5-3.5 3.5"/>
+            <rect class="gi-hoja" x="44" y="10" width="40" height="12" rx="4"/>
+            <text class="gi-etiqueta" x="64" y="18.2" text-anchor="middle">… 01.jpg</text>
+            <rect class="gi-hoja" x="44" y="26" width="40" height="12" rx="4"/>
+            <text class="gi-etiqueta" x="64" y="34.2" text-anchor="middle">… 02.jpg</text>
+            <rect class="gi-hoja" x="44" y="42" width="40" height="12" rx="4"/>
+            <text class="gi-etiqueta-azul" x="64" y="50.2" text-anchor="middle">… 03.docx</text>
+          </svg>
+        </div>
+        <div class="guia-texto">
+          <h3>Nombres de archivo automáticos</h3>
+          <p>No hace falta renombrar nada a mano. Si el título es <em>«El Quijote»</em>, la web guarda automáticamente <code>quijote, el 01.jpg</code>, <code>02.jpg</code> y <code>03.docx</code>. Si ya existe otro, añade <code>a</code>, <code>b</code>… sin sobrescribirlo.</p>
+        </div>
+      </article>
+
+      <article class="guia-tarjeta">
+        <div class="guia-dibujo" aria-hidden="true">
+          <svg viewBox="0 0 88 64">
+            <path class="gi-azul-suave" d="M27 42h35a11 11 0 0 0 2-21.8A15 15 0 0 0 35 16a12 12 0 0 0-8 26Z"/>
+            <path class="gi-trazo-azul" d="M34 30a10 10 0 0 1 17-5m0 0-4 .5m4-.5-.5 4M54 34a10 10 0 0 1-17 5m0 0 4-.5m-4 .5.5-4"/>
+            <rect class="gi-hoja" x="28" y="47" width="32" height="11" rx="5.5"/>
+            <text class="gi-etiqueta" x="44" y="55" text-anchor="middle">~30 seg</text>
+          </svg>
+        </div>
+        <div class="guia-texto">
+          <h3>Sincronizado en los dos sentidos</h3>
+          <p>Los cambios hechos en la web suben al momento. Y si alguien escribe una fila en Google Sheets o sube fotos a Drive, la web los recoge sola en ~30 segundos y empareja las portadas por nombre.</p>
+        </div>
+      </article>
+
+      <article class="guia-tarjeta">
+        <div class="guia-dibujo" aria-hidden="true">
+          <svg viewBox="0 0 88 64">
+            <rect class="gi-rojo-suave" x="14" y="18" width="26" height="32" rx="4"/>
+            <path class="gi-trazo-rojo" d="M12 18h30M22 14h10M22 25v18M27 25v18M32 25v18"/>
+            <path class="gi-trazo-verde" d="M48 39c4-14 18-16 24-7m-1-7 1 7-7-1"/>
+            <circle class="gi-verde-suave" cx="62" cy="45" r="10"/>
+            <path class="gi-trazo-verde" d="M66 45a5 5 0 1 1-1.5-3.5M65 39v3.5h-3.5"/>
+          </svg>
+        </div>
+        <div class="guia-texto">
+          <h3>Quitar fotos es seguro y puedes Deshacer</h3>
+          <p>Al quitar una imagen te pide confirmación y la mueve a la <strong>Papelera</strong> de Drive (o a <code>_papelera</code>). Si te equivocas con una foto, estado o dato, abre <strong>Historial</strong> y pulsa <strong>Deshacer</strong>.</p>
+        </div>
+      </article>
+
+      <article class="guia-tarjeta">
+        <div class="guia-dibujo" aria-hidden="true">
+          <svg viewBox="0 0 88 64">
+            <rect class="gi-azul-suave" x="12" y="14" width="18" height="36" rx="3"/>
+            <rect class="gi-ambar-suave" x="34" y="14" width="18" height="36" rx="3"/>
+            <circle class="gi-hoja" cx="59" cy="33" r="13"/>
+            <circle class="gi-trazo-azul-circ" cx="59" cy="33" r="11"/>
+            <path class="gi-trazo-azul" d="M67 41l7 7M59 28v5M59 37h.1"/>
+          </svg>
+        </div>
+        <div class="guia-texto">
+          <h3>Títulos repetidos y panel Revisión</h3>
+          <p>Si escribes un título que ya existe, te avisa con su ubicación sin bloquearte (por si es otro ejemplar). En <strong>Revisión</strong> localizas rápido libros sin portada, sin balda o archivos sueltos para asignarlos a mano.</p>
+        </div>
+      </article>
+
+      <article class="guia-tarjeta">
+        <div class="guia-dibujo" aria-hidden="true">
+          <svg viewBox="0 0 88 64">
+            <rect class="gi-hoja" x="10" y="10" width="44" height="44" rx="6"/>
+            <rect class="gi-azul" x="17" y="31" width="7" height="16" rx="2"/>
+            <rect class="gi-ambar" x="27" y="23" width="7" height="24" rx="2"/>
+            <rect class="gi-rojo" x="37" y="35" width="7" height="12" rx="2"/>
+            <rect class="gi-hoja" x="58" y="18" width="20" height="34" rx="4"/>
+            <path class="gi-trazo-verde" d="M68 25v12m-4-4 4 4 4-4"/>
+            <rect class="gi-linea-suave" x="63" y="43" width="10" height="3" rx="1.5"/>
+          </svg>
+        </div>
+        <div class="guia-texto">
+          <h3>Actividad, seguimiento y app instalable</h3>
+          <p>En <strong>Historial</strong> ves el gráfico de actividad total; pulsando tu nombre arriba ves tus propios libros subidos. Además puedes pulsar <strong>Instalar app</strong> para abrirla como aplicación en móvil o PC.</p>
+        </div>
+      </article>
+    </div>
+
+    <div class="guia-pie">
+      <p class="nota"><strong>Truco:</strong> si subes un lote de fotos directamente a Drive, puedes esperar ~30 s o pulsar <strong>Ajustes → Catálogo → Emparejar archivos pendientes</strong>.</p>
+      <button class="boton boton-principal" type="button" data-cerrar>Entendido</button>
+    </div>
   </div>
 </dialog>
 

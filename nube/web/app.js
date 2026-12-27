@@ -634,6 +634,8 @@
     $('#btnAjustes').hidden = !s.logueado;
     $('#btnRevision').hidden = !s.logueado;
     $('#btnHistorial').hidden = !s.logueado;
+    const btnGuia = $('#btnGuia');
+    if (btnGuia) btnGuia.hidden = !s.logueado;
     $('#avisoConexion').hidden = !s.error;
     $('#avisoConexion').textContent = s.error || '';
     if (estado.libros.length || s.proveedor) pintarPortadaDatos();
@@ -2435,6 +2437,11 @@
 
     // Historial de cambios
     $('#btnHistorial').addEventListener('click', abrirHistorial);
+    const btnGuia = $('#btnGuia');
+    if (btnGuia) btnGuia.addEventListener('click', () => {
+      const p = $('#panelGuia');
+      if (p && !p.open) p.showModal();
+    });
     $('#historialBuscar').addEventListener('input', pintarHistorial);
     $('#historialUsuario').addEventListener('change', pintarHistorial);
     $('#historialPeriodos').addEventListener('click', (e) => {
