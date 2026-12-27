@@ -396,7 +396,7 @@
       l.signatura ? ['Categoría', l.signatura, 'signatura', l.signatura] : null,
       tieneEstanteria(l) ? ['Ubicación', ubicacion(l), 'estanteria', String(l.estanteria)] : null,
       l.paginas ? ['Páginas', l.paginas] : null,
-      l.genero ? ['Género', l.genero] : null,
+      l.genero && norm(l.genero) !== norm(l.signatura) ? ['Género', l.genero] : null,
       l.fechaPublicacion ? ['Publicación', l.fechaPublicacion] : null,
       l.fechaEntrada ? ['Entrada', l.fechaEntrada] : null,
       l.fechaSalida && l.estado === 'Donado' ? ['Donado el', l.fechaSalida] : null
@@ -508,7 +508,6 @@
           <label class="campo"><span>Estantería</span><input type="text" name="estanteria" value="${escap(l.estanteria || '')}"></label>
           <label class="campo"><span>Balda</span><input type="text" name="balda" value="${escap(l.balda || '')}"></label>
           <label class="campo"><span>Páginas</span><input type="text" name="paginas" value="${escap(l.paginas || '')}"></label>
-          <label class="campo"><span>Género</span><input type="text" name="genero" value="${escap(l.genero || '')}"></label>
           <label class="campo"><span>Publicación</span><input type="text" name="fechaPublicacion" value="${escap(l.fechaPublicacion || '')}"></label>
           <label class="campo"><span>Fecha de entrada</span><input type="date" name="fechaEntrada" value="${escap(l.fechaEntrada || '')}"></label>
           <label class="campo"><span>Fecha de salida</span><input type="date" name="fechaSalida" value="${escap(l.fechaSalida || '')}"></label>
@@ -2064,7 +2063,7 @@
       const campos = {
         titulo: $('#nuevoTitulo').value, autor: $('#nuevoAutor').value, editorial: $('#nuevoEditorial').value,
         signatura: $('#nuevoSignatura').value, estanteria: $('#nuevoEstanteria').value, balda: $('#nuevoBalda').value,
-        estado: $('#nuevoEstado').value, paginas: $('#nuevoPaginas').value, genero: $('#nuevoGenero').value,
+        estado: $('#nuevoEstado').value, paginas: $('#nuevoPaginas').value,
         sinopsis: $('#nuevoSinopsis').value, observaciones: $('#nuevoObservaciones').value,
         fechaEntrada: $('#nuevoEntrada').value, fechaSalida: $('#nuevoSalida').value
       };
