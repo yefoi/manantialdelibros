@@ -96,3 +96,15 @@ test('Emparejado masivo procesa más de 10 libros y la asignación manual enlaza
   assert.equal(assigned.infoArchivo,'archivo con errata 03.docx');
   assert.equal(assigned.paginas,'250');assert.equal(assigned.genero,'Ensayo');assert.equal(assigned.sinopsis,'Sinopsis asignada manualmente.');
 });
+test('Las fotos subidas desde la web usan el convenio oficial 01/02 y añaden letra en colisiones',async t=>{
+  const sharp=require('sharp');
+  const img=await sharp({create:{width:20,height:30,channels:3,background:'#4c6e87'}}).jpeg().toBuffer();
+  const c=fixture(t);await c.sync();
+  const b1=await c.add({titulo:'El bosque animado',autor:'Wenceslao Fernández Flórez'});
+  const u1=await c.upload(b1.id,'portada',img,'.jpg',b1._revision);
+  assert.deepEqual(u1.portadas,['bosque animado, el 01.jpg']);
+  const u2=await c.upload(b1.id,'contraportada',img,'.jpg',u1._revision);
+  assert.deepEqual(u2.contraportadas,['bosque animado, el 02.jpg']);
+  const u3=await c.upload(b1.id,'portada',img,'.jpg',u2._revision);
+  assert.deepEqual(u3.portadas,['bosque animado, el 01a.jpg']);
+});

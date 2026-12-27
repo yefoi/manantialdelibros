@@ -149,13 +149,24 @@ class Catalogo {
       return null;
     }
     if (!createIfMissing) return null;
-    let name = (docBaseName(book) || 'libro') + ' 03.docx';
-    if (!safeName(name) || this.files.some(f => f.name === name)) {
-      name = book.id + '-info-' + crypto.randomBytes(4).toString('hex') + '.docx';
-    }
+    const name = this.chooseMediaName(book, 'info', '.docx');
     const created = await this.provider.upload(name, buffer, DOCX_MIME);
     this.files.push(created);
     return { archivo: created.name, nuevo: true };
+  }
+  chooseMediaName(book, type, ext) {
+    const slot = type === 'portada' ? '01' : type === 'contraportada' ? '02' : '03';
+    const base = docBaseName(book) || 'libro';
+    const taken = new Set(this.files.map(f => f.name.toLowerCase()));
+    for (const b of this.state.libros) {
+      for (const n of [...(b.portadas || []), ...(b.contraportadas || []), ...(b.infoArchivo ? [b.infoArchivo] : [])]) taken.add(n.toLowerCase());
+    }
+    const suffixes = ['', ...'abcdefghijklmnopqrstuvwxyz'.split('')];
+    for (const s of suffixes) {
+      const candidate = base + ' ' + slot + s + ext;
+      if (safeName(candidate) && !taken.has(candidate.toLowerCase())) return candidate;
+    }
+    return book.id + '-' + type + '-' + crypto.randomBytes(6).toString('hex') + ext;
   }
   sync() { return this.serial(() => this.refresh()); }
   switchProvider(nextProvider, nextSource) {
@@ -246,7 +257,7 @@ class Catalogo {
       if (type !== 'info') {
         try { await require('sharp')(buffer, { limitInputPixels: 40000000 }).metadata(); } catch { throw error('La imagen no es válida o es demasiado grande.'); }
       }
-      const name = id + '-' + type + '-' + crypto.randomBytes(6).toString('hex') + ext;
+      const name = this.chooseMediaName(before, type, ext);
       const mime = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }[ext] || 'text/plain';
       const patch = type === 'info' ? { infoArchivo: name } : { [type === 'portada' ? 'portadas' : 'contraportadas']: [name] };
       if (ext === '.docx') {
