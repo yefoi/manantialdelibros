@@ -1,7 +1,7 @@
 {
   "name": "Manantial de Libros · Biblioteca",
   "short_name": "Manantial",
-  "description": "Catálogo de la biblioteca comunitaria Manantial de Libros (Refugio Koiné · Fundación Manantial).",
+  "description": "Catálogo de la biblioteca comunitaria Manantial de Libros de CRL Parla (Fundación Manantial).",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
