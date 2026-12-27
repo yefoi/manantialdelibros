@@ -2057,7 +2057,9 @@
         cerrarMenu();
       });
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarMenu(); });
-      window.addEventListener('resize', () => { if (window.innerWidth > 720) cerrarMenu(); });
+      window.addEventListener('resize', () => {
+        if (window.getComputedStyle(boton).display === 'none') cerrarMenu();
+      });
     })();
 
     $$('[data-cerrar]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));

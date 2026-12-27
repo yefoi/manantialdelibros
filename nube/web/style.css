@@ -132,25 +132,25 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   backdrop-filter: saturate(140%) blur(10px);
   border-bottom: 1px solid var(--borde);
 }
-.marca { display: flex; align-items: center; gap: 11px; text-decoration: none; min-width: 0; }
+.marca { display: flex; align-items: center; gap: 11px; text-decoration: none; min-width: 0; flex: 0 1 auto; overflow: hidden; }
 .marca-logo { width: 38px; height: 38px; flex: none; }
 .marca-texto {
   font-family: var(--titulo); font-weight: 600; font-size: 1.06rem;
-  letter-spacing: .005em; white-space: nowrap;
+  letter-spacing: .005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.cabecera-derecha { display: flex; align-items: center; gap: clamp(10px, 2vw, 22px); min-width: 0; }
-.cabecera-acciones { display: flex; align-items: center; gap: 8px; }
+.cabecera-derecha { display: flex; align-items: center; gap: clamp(10px, 1.6vw, 20px); flex: none; }
+.cabecera-acciones { display: flex; align-items: center; gap: 6px; }
 
 /* --- Fundación Manantial (arriba a la derecha) --- */
 .fundacion {
-  display: flex; align-items: center; text-decoration: none;
-  padding-left: clamp(10px, 2vw, 22px);
+  display: flex; align-items: center; text-decoration: none; flex: none;
+  padding-left: clamp(10px, 1.6vw, 20px);
   border-left: 1px solid var(--borde);
   transition: opacity .16s ease;
 }
 .fundacion:hover { opacity: .78; }
 .fundacion-logo {
-  display: block; height: 28px; width: auto; max-width: 160px; object-fit: contain;
+  display: block; height: 26px; width: auto; max-width: 148px; object-fit: contain;
   transition: filter .16s ease, opacity .16s ease;
 }
 html[data-tema="oscuro"] .fundacion-logo { filter: brightness(0) invert(1); opacity: .92; }
@@ -851,17 +851,34 @@ html[data-tema="oscuro"] .tema-sol { display: block; }
 .menu-boton svg { width: 22px; height: 22px; }
 .menu-boton[aria-expanded="true"] { background: var(--azul); border-color: var(--azul); color: #fff; }
 
-@media (max-width: 860px) {
-  .fundacion { padding-left: 12px; }
-  .fundacion-logo { height: 22px; max-width: 124px; }
+@media (max-width: 1180px) {
+  body.socio .menu-boton { display: inline-flex; }
+  body.socio .cabecera-acciones {
+    position: absolute; top: calc(100% + 8px); right: 16px;
+    width: min(300px, calc(100vw - 24px));
+    display: none; flex-direction: column; align-items: stretch; gap: 6px;
+    padding: 10px; border: 1px solid var(--borde); border-radius: 16px;
+    background: var(--superficie); box-shadow: var(--sombra-alta);
+  }
+  body.socio .cabecera.menu-abierto .cabecera-acciones { display: flex; }
+  body.socio .cabecera-acciones .boton {
+    justify-content: flex-start; padding: 11px 14px; font-size: .96rem; border-radius: 12px;
+    background: var(--papel); border: 1px solid var(--borde);
+  }
+  body.socio .cabecera-acciones .boton-principal {
+    justify-content: center; background: var(--azul); border-color: var(--azul); color: #fff;
+  }
 }
 
-@media (max-width: 720px) {
-  /* cabecera con menú desplegable */
-  .cabecera { padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top)); gap: 10px; }
+@media (max-width: 960px) {
+  .fundacion { padding-left: 14px; }
+  .fundacion-logo { height: 22px; max-width: 122px; }
+}
+
+@media (max-width: 820px) {
   .menu-boton { display: inline-flex; }
   .cabecera-acciones {
-    position: absolute; top: calc(100% + 8px); right: 12px; left: 12px;
+    position: absolute; top: calc(100% + 8px); right: 12px; left: 12px; width: auto;
     display: none; flex-direction: column; align-items: stretch; gap: 6px;
     padding: 10px; border: 1px solid var(--borde); border-radius: 16px;
     background: var(--superficie); box-shadow: var(--sombra-alta);
@@ -874,6 +891,11 @@ html[data-tema="oscuro"] .tema-sol { display: block; }
   .cabecera-acciones .boton-principal {
     justify-content: center; background: var(--azul); border-color: var(--azul); color: #fff;
   }
+}
+
+@media (max-width: 720px) {
+  /* cabecera compacta en móvil */
+  .cabecera { padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top)); gap: 10px; }
   .marca-texto { font-size: .98rem; }
   .marca-logo { width: 34px; height: 34px; }
 
@@ -952,8 +974,11 @@ html[data-tema="oscuro"] .tema-sol { display: block; }
   }
 }
 
-@media (max-width: 420px) {
+@media (max-width: 560px) {
   .fundacion { display: none; }
+}
+
+@media (max-width: 420px) {
   .rejilla { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .detalle-imagenes { max-width: 200px; }
   .detalle-acciones { grid-template-columns: 1fr; }
