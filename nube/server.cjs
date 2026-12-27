@@ -179,7 +179,7 @@ function createApp(env = process.env, deps = {}) {
         if (attempts.size > 10000) for (const [k, v] of attempts) if (v.until < Date.now()) attempts.delete(k);
         const inputUser = String(values.usuario || '').trim();
         const inputPass = String(values.clave || '').slice(0, 1000);
-        if (inputUser === username) {
+        if (inputUser.toLowerCase() === username.toLowerCase()) {
           const hash = crypto.scryptSync(inputPass, passwordSalt, 64);
           if (!crypto.timingSafeEqual(hash, passwordHash)) throw error('Usuario o contraseña incorrectos.', 401);
           attempts.delete(ip); return send(res, 200, { ok: true, usuario: username, rol: 'admin' }, { 'Set-Cookie': cookie(tokenFor(username, 'admin', sessionEpoch), 12 * 3600) });

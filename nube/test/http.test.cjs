@@ -88,6 +88,8 @@ test('Gestión de socios desde Ajustes, roles, sesiones aisladas y autoría en h
   let app=createApp(env);let addr=await app.start();let root='http://127.0.0.1:'+addr.port;
   t.after(async()=>{await app.close();fs.rmSync(dir,{recursive:true,force:true});});
   const loginAs=async(usuario,clave)=>fetch(root+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usuario,clave})});
+  assert.equal((await loginAs('BiBlIoTeCa','password-larga-solo-pruebas')).status,200);
+  assert.equal((await loginAs('biblioteca','PASSWORD-larga-solo-pruebas')).status,401);
   const adminCookie=await login(root),adminHeaders={Cookie:adminCookie,'Content-Type':'application/json'};
   assert.equal((await fetch(root+'/api/usuarios',{method:'POST',headers:adminHeaders,body:JSON.stringify({usuario:'maria',clave:'corta'})})).status,400);
   const created=await fetch(root+'/api/usuarios',{method:'POST',headers:adminHeaders,body:JSON.stringify({usuario:'maria',nombre:'María López',clave:'clave-maria-123'})});
