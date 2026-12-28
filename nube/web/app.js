@@ -2190,22 +2190,32 @@
 
     $('#btnEmparejar').addEventListener('click', async () => {
       const boton = $('#btnEmparejar');
+      const textoOriginal = boton.textContent;
       boton.disabled = true;
+      boton.textContent = 'Emparejando…';
       toast('Buscando y emparejando archivos pendientes…');
       try {
-        const res = await api('/api/emparejar', { method: 'POST' });
+        let totalCreados = 0, totalEmparejados = 0, pendientes = 0;
+        for (let ronda = 0; ronda < 40; ronda++) {
+          const res = await api('/api/emparejar' + (ronda > 0 ? '?continuar=1' : ''), { method: 'POST' });
+          totalCreados += res.creados || 0;
+          totalEmparejados += res.emparejados || 0;
+          pendientes = res.pendientes || 0;
+          if (!pendientes || (!res.emparejados && !res.creados && !res.omitidos)) break;
+          boton.textContent = 'Emparejando… (' + (totalEmparejados + totalCreados) + ' hechos, quedan ' + pendientes + ')';
+        }
         await cargarSesion();
         await cargarLibros();
         pintarAjustes();
         cargarSalud();
         const partes = [];
-        if (res.creados) partes.push(res.creados + ' libro' + (res.creados === 1 ? '' : 's') + ' creado' + (res.creados === 1 ? '' : 's'));
-        if (res.emparejados) partes.push(res.emparejados + ' libro' + (res.emparejados === 1 ? '' : 's') + ' emparejado' + (res.emparejados === 1 ? '' : 's'));
+        if (totalCreados) partes.push(totalCreados + ' libro' + (totalCreados === 1 ? '' : 's') + ' creado' + (totalCreados === 1 ? '' : 's'));
+        if (totalEmparejados) partes.push(totalEmparejados + ' libro' + (totalEmparejados === 1 ? '' : 's') + ' emparejado' + (totalEmparejados === 1 ? '' : 's'));
         toast(partes.length
-          ? partes.join(' · ') + (res.pendientes ? ' (' + res.pendientes + ' pendientes)' : '')
+          ? partes.join(' · ') + (pendientes ? ' (' + pendientes + ' pendientes)' : '')
           : 'No había archivos pendientes de emparejar o crear automáticamente');
       } catch (ex) { toast(ex.message, true); }
-      finally { boton.disabled = false; }
+      finally { boton.disabled = false; boton.textContent = textoOriginal; }
     });
 
     $('#formOrigen').addEventListener('submit', async (e) => {

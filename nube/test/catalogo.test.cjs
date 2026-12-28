@@ -254,3 +254,54 @@ test('En modo hoja Excel A:K conserva portadas y sinopsis locales entre sincroni
   assert.equal(c.get('r4').sinopsis,'Sinopsis local.');
   assert.deepEqual(c.get('r4').portadas,['¡escapa, Cris! 01.jpg']);
 });
+test('Emparejado masivo usa addMany, enlaza 03.docx por titulo interno y evita redescargar ambiguos',async t=>{
+  let rows=[
+    {...cleanBook({titulo:'Manual para los maestros de escuelas de párvulos',autor:'',editorial:'',estado:'Disponible'}),id:'r2',fila:2},
+    {...cleanBook({titulo:'Como agua para chocolate',autor:'Laura Esquivel',editorial:'Debolsillo',estado:'Disponible'}),id:'r3',fila:3},
+    {...cleanBook({titulo:'Como agua para chocolate',autor:'Laura Esquivel',editorial:'Debolsillo',estado:'Donado'}),id:'r4',fila:4}
+  ];
+  const docCoincide=await buildDocx({titulo:'Manual para los maestros de escuelas de párvulos',autor:'Autora',paginas:'120',editorial:'Ed',sinopsis:'Manual real.'});
+  const docAmbiguo=await buildDocx({titulo:'Como agua para chocolate',autor:'Laura Esquivel',paginas:'240',editorial:'Debolsillo',sinopsis:'Novela.'});
+  const docA=await buildDocx({titulo:'Libro Nuevo A',autor:'Autor A',paginas:'100',editorial:'Ed A',sinopsis:'Sin A'});
+  const docB=await buildDocx({titulo:'Libro Nuevo B',autor:'Autor B',paginas:'200',editorial:'Ed B',sinopsis:'Sin B'});
+  const downloads=[];
+  let addManyCalls=0;
+  const media=[
+    {id:'m1',name:'manual para los maestros de párvulos 01.jpg',size:50,tag:'t1'},
+    {id:'m2',name:'manual para los maestros de párvulos 03.docx',size:docCoincide.length,tag:'t2'},
+    {id:'m3',name:'como agua para chocolote 03.docx',size:docAmbiguo.length,tag:'t3'},
+    {id:'m4',name:'libro nuevo a 03.docx',size:docA.length,tag:'t4'},
+    {id:'m5',name:'libro nuevo b 03.docx',size:docB.length,tag:'t5'}
+  ];
+  const provider={
+    name:'Google Sheets + Drive',
+    simpleSheet:true,
+    listMedia:async()=>media,
+    listBooks:async()=>rows.map((r,i)=>({...cleanBook(r),id:'r'+(i+2),fila:i+2})),
+    download:async f=>{
+      downloads.push(f.name);
+      if(f.name.includes('manual'))return docCoincide;
+      if(f.name.includes('chocolote'))return docAmbiguo;
+      if(f.name.includes('nuevo a'))return docA;
+      return docB;
+    },
+    patch:async(id,patch,before)=>({...before,...patch}),
+    add:async b=>{rows.push({...b});b.fila=rows.length+1;b.id='r'+b.fila;return b;},
+    addMany:async list=>{
+      addManyCalls++;
+      return list.map(b=>{rows.push({...b});b.fila=rows.length+1;b.id='r'+b.fila;return b;});
+    }
+  };
+  const c=fixture(t,provider);
+  const res=await c.linkPending();
+  assert.equal(addManyCalls,1,'debe usar addMany en lote para los 2 libros nuevos');
+  assert.equal(res.creados,2);
+  assert.equal(res.emparejados,1,'debe enlazar el manual por su TITULO interno sin duplicarlo');
+  assert.equal(rows.length,5);
+  assert.deepEqual(c.get('r2').portadas,['manual para los maestros de párvulos 01.jpg']);
+  assert.equal(c.get('r2').infoArchivo,'manual para los maestros de párvulos 03.docx');
+  // En la siguiente sincronizacion no vuelve a descargar el docx ambiguo
+  downloads.length=0;
+  await c.autoLinkFromMedia();
+  assert.equal(downloads.length,0,'no debe redescargar el docx ambiguo en bucle');
+});

@@ -116,9 +116,10 @@ test('Google detecta pestaña Biblioteca y trabaja nativamente con hojas Excel d
       if(url.includes("Catalogo'!A%3AS"))return new Response(JSON.stringify({error:{message:"Unable to parse range: 'Catalogo'!A:S"}}),{status:400,headers:{'Content-Type':'application/json'}});
       if(url.includes('fields=sheets.properties.title'))return response({sheets:[{properties:{title:'Biblioteca'}}]});
       if(o.method==='POST'&&url.includes(':append')){
-        const row=JSON.parse(o.body).values[0];
-        sheetRows.push(row);
-        return response({updates:{updatedRange:"'Biblioteca'!A"+sheetRows.length+":K"+sheetRows.length}});
+        const vals=JSON.parse(o.body).values;
+        const start=sheetRows.length+1;
+        sheetRows.push(...vals);
+        return response({updates:{updatedRange:"'Biblioteca'!A"+start+":K"+sheetRows.length}});
       }
       if(o.method==='POST'&&url.includes('batchUpdate'))return response({});
       return response({values:sheetRows});
@@ -151,4 +152,14 @@ test('Google detecta pestaña Biblioteca y trabaja nativamente con hojas Excel d
   assert.equal(sheetRows[2].length,11);
   assert.equal(sheetRows[2][0],'El');
   assert.equal(sheetRows[2][1],'Quijote');
+  // Alta en lote addMany escribe varias filas en una sola llamada append
+  calls.length=0;
+  const multi=await provider.addMany([
+    {...cleanBook({titulo:'Libro Uno',estado:'Disponible'}),id:'t1'},
+    {...cleanBook({titulo:'Libro Dos',estado:'Disponible'}),id:'t2'}
+  ]);
+  const appendCalls=calls.filter(c=>c.o.method==='POST'&&c.url.includes(':append'));
+  assert.equal(appendCalls.length,1);
+  assert.equal(multi[0].id,'r4');
+  assert.equal(multi[1].id,'r5');
 });

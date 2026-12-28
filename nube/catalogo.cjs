@@ -19,7 +19,7 @@ class Catalogo {
     if (this.state.source !== source) throw error('Esta carpeta de datos pertenece a otra alternativa o catálogo. Usa un volumen distinto para cada configuración.', 500);
     if (!this.state.metaLibros || typeof this.state.metaLibros !== 'object') this.state.metaLibros = {};
     this.backfillMeta();
-    this.queue = Promise.resolve(); this.files = []; this.lastError = ''; this.lastSync = ''; this.busy = false;
+    this.queue = Promise.resolve(); this.files = []; this.skippedDocs = new Set(); this.lastError = ''; this.lastSync = ''; this.busy = false;
   }
   backfillMeta() {
     const meta = this.state.metaLibros;
@@ -98,6 +98,7 @@ class Catalogo {
       const files = await this.provider.listMedia();
       const changed = JSON.stringify(this.state.libros) !== JSON.stringify(books) || JSON.stringify(this.files) !== JSON.stringify(files);
       if (this.provider.listBooks && prevBooks.length && JSON.stringify(prevBooks) !== JSON.stringify(books)) {
+        if (prevBooks.length !== books.length) this.skippedDocs.clear();
         const prevIds = new Set(prevBooks.map(b => b.id));
         const nextIds = new Set(books.map(b => b.id));
         const altas = books.filter(b => !prevIds.has(b.id)).map(b => ({ id: b.id, titulo: b.titulo, autor: b.autor, editorial: b.editorial, signatura: b.signatura, estanteria: b.estanteria, balda: b.balda, estado: b.estado }));
@@ -115,8 +116,20 @@ class Catalogo {
     } catch (e) { this.lastError = e.message; throw e; }
     finally { this.busy = false; }
   }
-  async autoLinkFromMedia({ maxBatch = 10 } = {}) {
-    if (!this.files.length) return { emparejados: 0, creados: 0, pendientes: 0 };
+  async runPool(items, concurrency, fn) {
+    const results = new Array(items.length);
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(Math.max(1, concurrency), items.length) }, async () => {
+      while (cursor < items.length) {
+        const idx = cursor++;
+        results[idx] = await fn(items[idx], idx);
+      }
+    });
+    await Promise.all(workers);
+    return results;
+  }
+  async autoLinkFromMedia({ maxBatch = 10, concurrency = 6 } = {}) {
+    if (!this.files.length) return { emparejados: 0, creados: 0, omitidos: 0, pendientes: 0 };
     const fileCounts = new Map();
     for (const f of this.files) fileCounts.set(f.name, (fileCounts.get(f.name) || 0) + 1);
     const used = new Set();
@@ -163,30 +176,36 @@ class Catalogo {
           const p = patches.get(b.id) || {}; if (!p.infoArchivo) { p.infoArchivo = file.name; if (ext === '.docx') docFiles.set(b.id, file); } patches.set(b.id, p); used.add(file.name);
         }
       } else if (matches.length === 0) {
+        const docKey = (file.id || '') + ':' + file.name;
         let g = newGroups.get(k);
         if (!g) { g = { key: k, baseName: m[1].trim(), img1: null, img2: null, docFile: null }; newGroups.set(k, g); }
         if (slot === '1' && isImg && !g.img1) { g.img1 = file.name; g.baseName = m[1].trim(); }
         else if (slot === '2' && isImg && !g.img2) { g.img2 = file.name; }
-        else if (slot === '3' && ext === '.docx' && !g.docFile && !removedDocs.has(file.name)) { g.docFile = file; if (!g.img1) g.baseName = m[1].trim(); }
+        else if (slot === '3' && ext === '.docx' && !g.docFile && !removedDocs.has(file.name) && !this.skippedDocs.has(docKey)) { g.docFile = file; if (!g.img1) g.baseName = m[1].trim(); }
       }
     }
     const canCreate = !this.provider.listBooks || typeof this.provider.add === 'function';
     const creatable = canCreate ? [...newGroups.values()].filter(g => g.docFile) : [];
     const patchEntries = [...patches.entries()];
-    if (!patchEntries.length && !creatable.length) return { emparejados: 0, creados: 0, pendientes: 0 };
-    let linked = 0, created = 0;
+    if (!patchEntries.length && !creatable.length) return { emparejados: 0, creados: 0, omitidos: 0, pendientes: 0 };
+    let linked = 0, created = 0, skipped = 0;
     const patchBatch = patchEntries.slice(0, maxBatch);
-    for (const [id, patch] of patchBatch) {
+    const patchDocs = await this.runPool(patchBatch, concurrency, async ([id]) => {
+      const docFile = docFiles.get(id);
+      if (!docFile || !this.provider.download) return null;
+      try {
+        const buf = await this.provider.download(docFile);
+        return await docxFields(buf);
+      } catch { return null; }
+    });
+    for (let i = 0; i < patchBatch.length; i++) {
+      const [id, patch] = patchBatch[i];
       const idx = this.state.libros.findIndex(b => b.id === id);
       if (idx < 0) continue;
       const before = this.state.libros[idx];
-      const docFile = docFiles.get(id);
-      if (docFile && this.provider.download) {
-        try {
-          const buf = await this.provider.download(docFile);
-          const fields = await docxFields(buf);
-          for (const k of ['autor', 'editorial', 'paginas', 'sinopsis', 'genero', 'fechaPublicacion']) if (fields[k] && !before[k]) patch[k] = fields[k];
-        } catch { /* conserve file association even if docx parsing fails */ }
+      const fields = patchDocs[i];
+      if (fields) {
+        for (const k of ['autor', 'editorial', 'paginas', 'sinopsis', 'genero', 'fechaPublicacion']) if (fields[k] && !before[k]) patch[k] = fields[k];
       }
       try {
         const after = this.provider.patch ? await this.provider.patch(id, patch, before) : { ...before, ...patch };
@@ -196,20 +215,60 @@ class Catalogo {
     }
     const createBudget = Math.max(0, maxBatch - patchBatch.length);
     const createBatch = creatable.slice(0, createBudget);
-    for (const g of createBatch) {
-      let fields = {};
-      if (this.provider.download) {
-        try {
-          const buf = await this.provider.download(g.docFile);
-          fields = await docxFields(buf);
-        } catch { /* fall back to filename title if docx parsing fails */ }
-      }
+    const createDocs = await this.runPool(createBatch, concurrency, async (g) => {
+      if (!this.provider.download) return {};
+      try {
+        const buf = await this.provider.download(g.docFile);
+        return await docxFields(buf);
+      } catch { return {}; }
+    });
+    const toCreate = [];
+    const hoy = new Date().toISOString().slice(0, 10);
+    for (let i = 0; i < createBatch.length; i++) {
+      const g = createBatch[i];
+      const fields = createDocs[i] || {};
       const titleFromDoc = String(fields.titulo || '').trim();
-      if (titleFromDoc && byKey.has(keyTitle(titleFromDoc))) continue;
+      const docKey = (g.docFile.id || '') + ':' + g.docFile.name;
+      if (titleFromDoc) {
+        const existingMatches = byKey.get(keyTitle(titleFromDoc)) || [];
+        if (existingMatches.length === 1) {
+          const target = existingMatches[0];
+          const idx = this.state.libros.findIndex(b => b.id === target.id);
+          if (idx >= 0) {
+            const before = this.state.libros[idx];
+            const patch = {};
+            if (g.img1 && !(before.portadas && before.portadas.length) && !removed.has(before.id + ':' + g.img1)) patch.portadas = [g.img1];
+            if (g.img2 && !(before.contraportadas && before.contraportadas.length) && !removed.has(before.id + ':' + g.img2)) patch.contraportadas = [g.img2];
+            if (!before.infoArchivo && !removed.has(before.id + ':' + g.docFile.name)) {
+              patch.infoArchivo = g.docFile.name;
+              for (const k of ['autor', 'editorial', 'paginas', 'sinopsis', 'genero', 'fechaPublicacion']) if (fields[k] && !before[k]) patch[k] = fields[k];
+            }
+            if (Object.keys(patch).length) {
+              try {
+                const after = this.provider.patch ? await this.provider.patch(before.id, patch, before) : { ...before, ...patch };
+                this.state.libros[idx] = after;
+                linked++;
+              } catch { /* retry later */ }
+            } else {
+              this.skippedDocs.add(docKey);
+              skipped++;
+            }
+          }
+          continue;
+        }
+        if (existingMatches.length > 1) {
+          this.skippedDocs.add(docKey);
+          skipped++;
+          continue;
+        }
+      }
       const titulo = titleFromDoc || titleFromFileBase(g.baseName);
-      if (!titulo || byKey.has(keyTitle(titulo))) continue;
-      const hoy = new Date().toISOString().slice(0, 10);
-      let book = {
+      if (!titulo || byKey.has(keyTitle(titulo))) {
+        this.skippedDocs.add(docKey);
+        skipped++;
+        continue;
+      }
+      const book = {
         ...cleanBook({
           titulo,
           autor: fields.autor || '',
@@ -227,44 +286,74 @@ class Catalogo {
         id: crypto.randomUUID(),
         fila: 0
       };
-      try {
-        if (this.provider.add) book = (await this.provider.add(book)) || book;
-        this.state.libros.push(book);
-        const now = new Date().toISOString();
-        this.state.metaLibros[book.id] = { origen: 'hoja', creadoPor: '', creadoEn: now, modificadoPor: '', modificadoEn: '' };
-        for (const tk of new Set([g.key, keyTitle(book.titulo)].filter(Boolean))) {
-          if (!byKey.has(tk)) byKey.set(tk, []);
-          byKey.get(tk).push(book);
+      for (const tk of new Set([g.key, keyTitle(book.titulo)].filter(Boolean))) {
+        if (!byKey.has(tk)) byKey.set(tk, []);
+        byKey.get(tk).push(book);
+      }
+      toCreate.push(book);
+    }
+    if (toCreate.length) {
+      const now = new Date().toISOString();
+      if (typeof this.provider.addMany === 'function' && toCreate.length > 1) {
+        try {
+          const added = (await this.provider.addMany(toCreate)) || toCreate;
+          for (const book of added) {
+            this.state.libros.push(book);
+            this.state.metaLibros[book.id] = { origen: 'hoja', creadoPor: '', creadoEn: now, modificadoPor: '', modificadoEn: '' };
+            created++;
+          }
+        } catch {
+          for (let book of toCreate) {
+            try {
+              if (this.provider.add) book = (await this.provider.add(book)) || book;
+              this.state.libros.push(book);
+              this.state.metaLibros[book.id] = { origen: 'hoja', creadoPor: '', creadoEn: now, modificadoPor: '', modificadoEn: '' };
+              created++;
+            } catch { /* retry on next sync */ }
+          }
         }
-        created++;
-      } catch { /* retry on next sync if provider rejected add */ }
+      } else {
+        for (let book of toCreate) {
+          try {
+            if (this.provider.add) book = (await this.provider.add(book)) || book;
+            this.state.libros.push(book);
+            this.state.metaLibros[book.id] = { origen: 'hoja', creadoPor: '', creadoEn: now, modificadoPor: '', modificadoEn: '' };
+            created++;
+          } catch { /* retry on next sync if provider rejected add */ }
+        }
+      }
     }
     if (linked || created) this.save();
     const pendientes = Math.max(0, patchEntries.length - patchBatch.length) + Math.max(0, creatable.length - createBatch.length);
-    return { emparejados: linked, creados: created, pendientes };
+    return { emparejados: linked, creados: created, omitidos: skipped, pendientes };
   }
-  linkPending() {
+  linkPending({ timeBudgetMs = 20000, continuar = false } = {}) {
     return this.serial(async () => {
       this.busy = true;
       try {
-        const prevBooks = this.state.libros;
-        if (this.provider.listBooks) {
-          const nextBooks = await this.provider.listBooks();
-          if (this.provider.simpleSheet) this.mergeLocalExtras(prevBooks, nextBooks);
-          this.state.libros = nextBooks;
+        const started = Date.now();
+        if (!continuar || !this.files.length) {
+          const prevBooks = this.state.libros;
+          if (this.provider.listBooks) {
+            const nextBooks = await this.provider.listBooks();
+            if (this.provider.simpleSheet) this.mergeLocalExtras(prevBooks, nextBooks);
+            this.state.libros = nextBooks;
+          }
+          this.files = (await this.provider.listMedia()).filter(f => safeName(f.name));
         }
-        this.files = (await this.provider.listMedia()).filter(f => safeName(f.name));
-        let total = 0, created = 0, pending = 0;
+        let total = 0, created = 0, skipped = 0, pending = 0;
         for (let round = 0; round < 120; round++) {
-          const res = await this.autoLinkFromMedia({ maxBatch: 50 });
+          const res = await this.autoLinkFromMedia({ maxBatch: 40, concurrency: 6 });
           total += res.emparejados;
           created += res.creados || 0;
+          skipped += res.omitidos || 0;
           pending = res.pendientes;
-          if ((!res.emparejados && !(res.creados || 0)) || !pending) break;
+          if ((!res.emparejados && !(res.creados || 0) && !(res.omitidos || 0)) || !pending) break;
+          if (timeBudgetMs > 0 && (Date.now() - started) >= timeBudgetMs) break;
         }
         this.lastSync = new Date().toISOString();
         this.lastError = '';
-        return { emparejados: total, creados: created, pendientes: pending };
+        return { emparejados: total, creados: created, omitidos: skipped, pendientes: pending };
       } catch (e) { this.lastError = e.message; throw e; }
       finally { this.busy = false; }
     });
@@ -324,6 +413,7 @@ class Catalogo {
         if (this.state.source !== nextSource) this.state.metaLibros = {};
         this.state.source = nextSource;
         this.state.libros = books;
+        this.skippedDocs.clear();
         for (const b of books) {
           if (!this.state.metaLibros[b.id]) this.state.metaLibros[b.id] = { origen: 'hoja', creadoPor: '', creadoEn: b.fechaEntrada || '', modificadoPor: '', modificadoEn: '' };
         }

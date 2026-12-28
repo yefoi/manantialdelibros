@@ -328,6 +328,54 @@ class Google {
     await this.call(this.root + '/values/' + enc(this.range('A:S')) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: { values: [bookToRow(book)] } });
     return book;
   }
+  async addMany(books) {
+    if (!books || !books.length) return [];
+    if (books.length === 1) return [await this.add(books[0])];
+    if (this.simpleSheet === undefined) await this.rows();
+    if (this.excelInDrive) {
+      const { wb, ws, rows } = await this.loadExcelWorkbook();
+      const existingIds = this.simpleSheet ? null : new Set(rowsToBooks(rows, 'auto').map(b => b.id));
+      let lastDataRow = 1;
+      for (let i = 1; i < rows.length; i++) {
+        if (Array.isArray(rows[i]) && rows[i].some(v => String(v ?? '').trim() !== '')) lastDataRow = i + 1;
+      }
+      const added = [];
+      for (const book of books) {
+        if (existingIds && existingIds.has(book.id)) continue;
+        lastDataRow++;
+        const vals = this.simpleSheet ? bookToRow(book).slice(0, 11) : bookToRow(book);
+        const row = ws.getRow(lastDataRow);
+        vals.forEach((v, idx) => { row.getCell(idx + 1).value = v; });
+        row.commit();
+        book.fila = lastDataRow;
+        if (this.simpleSheet) book.id = 'r' + lastDataRow;
+        if (existingIds) existingIds.add(book.id);
+        added.push(book);
+      }
+      if (added.length) await this.saveExcelWorkbook(wb);
+      return added;
+    }
+    if (this.simpleSheet) {
+      const values = books.map(b => bookToRow(b).slice(0, 11));
+      const res = await this.call(this.root + '/values/' + enc(this.range('A:K')) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: { values } });
+      const m = /!\$?[A-Z]+\$?(\d+)(?::|$)/.exec(res?.updates?.updatedRange || '');
+      let startRow = m ? Number(m[1]) : 0;
+      if (!startRow) {
+        const rows = await this.rows();
+        startRow = Math.max(2, rows.length - books.length + 1);
+      }
+      books.forEach((b, idx) => {
+        b.fila = startRow + idx;
+        b.id = 'r' + b.fila;
+      });
+      return books;
+    }
+    const existing = new Set((await this.listBooks()).map(b => b.id));
+    const fresh = books.filter(b => !existing.has(b.id));
+    if (!fresh.length) return [];
+    await this.call(this.root + '/values/' + enc(this.range('A:S')) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: { values: fresh.map(b => bookToRow(b)) } });
+    return fresh;
+  }
   async listMedia() {
     const all = []; let pageToken = '';
     do {

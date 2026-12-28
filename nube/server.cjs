@@ -270,7 +270,7 @@ function createApp(env = process.env, deps = {}) {
           return send(res, 200, { usuarios: publicUsers() });
         }
         if (method === 'POST' && route === '/api/sync') { await catalog.sync(); return send(res, 200, { ok: true }); }
-        if (method === 'POST' && route === '/api/emparejar') { return send(res, 200, { ok: true, ...(await catalog.linkPending()) }); }
+        if (method === 'POST' && route === '/api/emparejar') { return send(res, 200, { ok: true, ...(await catalog.linkPending({ continuar: url.searchParams.get('continuar') === '1' })) }); }
         if (method === 'GET' && route === '/api/origen') {
           if (!isAdmin) return send(res, 200, { tipo: providerKey, proveedor: catalog.provider.name, editable: false });
           return send(res, 200, currentOrigen());
