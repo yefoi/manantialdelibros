@@ -24,7 +24,7 @@
     libros: [],
     ultimaLista: [],
     sesion: { logueado: false, usuario: '', proveedor: '', independiente: true, ultimaSincronizacion: '', error: '' },
-    filtros: { texto: '', estado: '', signatura: '', editorial: '', orden: 'titulo', soloPortada: false },
+    filtros: { texto: '', estado: '', signatura: '', editorial: '', orden: 'titulo', soloPortada: false, sinPortada: false },
     vista: leerPref('manantial-vista', 'rejilla') === 'lista' ? 'lista' : 'rejilla',
     tema: leerPref('manantial-tema', 'claro') === 'oscuro' ? 'oscuro' : 'claro',
     tabAjustes: 'catalogo',
@@ -252,6 +252,7 @@
       if (f.signatura && (l.signatura || '') !== f.signatura) return false;
       if (f.editorial && (l.editorial || '') !== f.editorial) return false;
       if (f.soloPortada && !(l.portadas && l.portadas.length)) return false;
+      if (f.sinPortada && (l.portadas && l.portadas.length)) return false;
       if (palabras.length) {
         const pajar = norm([l.titulo, l.autor, l.editorial, l.sinopsis, l.signatura, l.estanteria, l.balda, l.observaciones, l.genero].join(' '));
         for (const p of palabras) if (!pajar.includes(p)) return false;
@@ -279,7 +280,7 @@
 
   function hayFiltrosActivos() {
     const f = estado.filtros;
-    return Boolean(f.texto.trim() || f.estado || f.signatura || f.editorial || f.soloPortada);
+    return Boolean(f.texto.trim() || f.estado || f.signatura || f.editorial || f.soloPortada || f.sinPortada);
   }
 
   function pintarChipsFiltros() {
@@ -292,6 +293,7 @@
     if (f.signatura) chips.push(['signatura', 'Categoría: ' + f.signatura]);
     if (f.editorial) chips.push(['editorial', 'Editorial: ' + f.editorial]);
     if (f.soloPortada) chips.push(['soloPortada', 'Solo con portada']);
+    if (f.sinPortada) chips.push(['sinPortada', 'Sin portada']);
     caja.hidden = !chips.length;
     if (!chips.length) { caja.innerHTML = ''; return; }
     caja.innerHTML = chips.map(([k, txt]) =>
@@ -305,12 +307,14 @@
     estado.filtros.signatura = '';
     estado.filtros.editorial = '';
     estado.filtros.soloPortada = false;
+    estado.filtros.sinPortada = false;
     $('#campoBuscar').value = '';
     $('#btnLimpiar').hidden = true;
     $$('.pildora').forEach((p) => p.classList.toggle('activa', p.dataset.estado === ''));
     $('#selSignatura').value = '';
     $('#selEditorial').value = '';
     $('#chkPortada').checked = false;
+    $('#chkSinPortada').checked = false;
     pintar(true);
   }
 
@@ -1825,7 +1829,16 @@
     $('#selSignatura').addEventListener('change', (e) => { estado.filtros.signatura = e.target.value; pintar(true); });
     $('#selEditorial').addEventListener('change', (e) => { estado.filtros.editorial = e.target.value; pintar(true); });
     $('#selOrden').addEventListener('change', (e) => { estado.filtros.orden = e.target.value; pintar(true); });
-    $('#chkPortada').addEventListener('change', (e) => { estado.filtros.soloPortada = e.target.checked; pintar(true); });
+    $('#chkPortada').addEventListener('change', (e) => {
+      estado.filtros.soloPortada = e.target.checked;
+      if (e.target.checked) { estado.filtros.sinPortada = false; $('#chkSinPortada').checked = false; }
+      pintar(true);
+    });
+    $('#chkSinPortada').addEventListener('change', (e) => {
+      estado.filtros.sinPortada = e.target.checked;
+      if (e.target.checked) { estado.filtros.soloPortada = false; $('#chkPortada').checked = false; }
+      pintar(true);
+    });
     $('#btnMas').addEventListener('click', () => { estado.visibles += LOTE; pintar(false); });
     $('#ultimoLibro').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-id]');
@@ -1883,6 +1896,7 @@
       else if (k === 'signatura') { estado.filtros.signatura = ''; $('#selSignatura').value = ''; }
       else if (k === 'editorial') { estado.filtros.editorial = ''; $('#selEditorial').value = ''; }
       else if (k === 'soloPortada') { estado.filtros.soloPortada = false; $('#chkPortada').checked = false; }
+      else if (k === 'sinPortada') { estado.filtros.sinPortada = false; $('#chkSinPortada').checked = false; }
       pintar(true);
     });
 

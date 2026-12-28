@@ -1156,7 +1156,7 @@ html[data-tema="oscuro"] .tema-sol { display: block; }
   .filtros { width: 100%; max-width: 100%; min-width: 0; flex-wrap: wrap; gap: 8px; }
   .pildora { padding: 9px 15px; }
   .filtros-secundarios { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: end; }
-  .filtros-secundarios .campo-check { grid-column: 1 / -1; padding-bottom: 0; }
+  .filtros-secundarios .campo-check { padding-bottom: 0; }
   .campo select, .campo input[type=text], .campo input[type=password],
   .campo input[type=search], .campo input[type=date], .campo textarea { padding: 11px 12px; font-size: 16px; }
 
