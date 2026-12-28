@@ -2198,10 +2198,12 @@
         await cargarLibros();
         pintarAjustes();
         cargarSalud();
-        toast(res.emparejados
-          ? res.emparejados + ' libro' + (res.emparejados === 1 ? '' : 's') + ' emparejado' + (res.emparejados === 1 ? '' : 's') +
-            (res.pendientes ? ' (' + res.pendientes + ' pendientes)' : '')
-          : 'No había archivos pendientes de emparejar automáticamente');
+        const partes = [];
+        if (res.creados) partes.push(res.creados + ' libro' + (res.creados === 1 ? '' : 's') + ' creado' + (res.creados === 1 ? '' : 's'));
+        if (res.emparejados) partes.push(res.emparejados + ' libro' + (res.emparejados === 1 ? '' : 's') + ' emparejado' + (res.emparejados === 1 ? '' : 's'));
+        toast(partes.length
+          ? partes.join(' · ') + (res.pendientes ? ' (' + res.pendientes + ' pendientes)' : '')
+          : 'No había archivos pendientes de emparejar o crear automáticamente');
       } catch (ex) { toast(ex.message, true); }
       finally { boton.disabled = false; }
     });
@@ -2275,12 +2277,13 @@
         const data = await api('/api/archivos', { method: 'POST', body: new FormData(e.target) });
         const pre = $('#informeArchivos');
         pre.hidden = false;
-        pre.textContent = data.subidos + ' archivo(s) subido(s) · ' + data.asociados + ' asociado(s).' +
+        pre.textContent = data.subidos + ' archivo(s) subido(s) · ' + data.asociados + ' asociado(s)' +
+          (data.creados ? ' · ' + data.creados + ' libro(s) creado(s)' : '') + '.' +
           (data.avisos && data.avisos.length ? '\n' + data.avisos.join('\n') : '');
         e.target.reset();
         await cargarLibros();
         cargarSalud();
-        toast('Archivos procesados (' + data.subidos + ' subidos)');
+        toast('Archivos procesados (' + data.subidos + ' subidos' + (data.creados ? ', ' + data.creados + ' creado(s)' : '') + ')');
       } catch (ex) { toast(ex.message, true); }
       finally { boton.disabled = false; }
     });

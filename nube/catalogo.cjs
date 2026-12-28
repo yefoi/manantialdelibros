@@ -2,10 +2,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { error, cleanBook, revision, readJson, atomic, assertUnchanged, readExcel, safeName, keyTitle, docxFields, buildDocx, docBaseName } = require('./modelo.cjs');
+const { error, cleanBook, revision, readJson, atomic, assertUnchanged, readExcel, safeName, keyTitle, docxFields, buildDocx, docBaseName, titleFromFileBase } = require('./modelo.cjs');
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const DOCX_FIELDS = ['titulo', 'autor', 'editorial', 'paginas', 'genero', 'fechaPublicacion', 'sinopsis'];
 const DOCX_EXTRA = ['paginas', 'genero', 'fechaPublicacion', 'sinopsis'];
+const MEDIA_NAME_RE = /^(.*?)\s+0?([123])([a-z])?\.(jpg|jpeg|png|webp|docx|pdf|txt|md)$/i;
+const IMG_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const DOC_EXTS = new Set(['.docx', '.pdf', '.txt', '.md']);
 class Catalogo {
   constructor(provider, dataDir, source, options = {}) {
     this.provider = provider; this.dataDir = dataDir; this.file = path.join(dataDir, 'catalogo-nube.json');
@@ -76,7 +79,9 @@ class Catalogo {
     finally { this.busy = false; }
   }
   async autoLinkFromMedia({ maxBatch = 10 } = {}) {
-    if (!this.files.length || !this.state.libros.length) return { emparejados: 0, pendientes: 0 };
+    if (!this.files.length) return { emparejados: 0, creados: 0, pendientes: 0 };
+    const fileCounts = new Map();
+    for (const f of this.files) fileCounts.set(f.name, (fileCounts.get(f.name) || 0) + 1);
     const used = new Set();
     const byKey = new Map();
     for (const b of this.state.libros) {
@@ -85,38 +90,56 @@ class Catalogo {
       if (k) { if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(b); }
     }
     const removed = new Set();
+    const removedDocs = new Set();
     for (const h of this.state.historial || []) {
       if (h.accion !== 'archivo' || !h.antes || !h.despues) continue;
       for (const f of ['portadas', 'contraportadas']) {
         for (const n of (h.antes[f] || [])) if (!(h.despues[f] || []).includes(n)) removed.add(h.libroId + ':' + n);
       }
-      if (h.antes.infoArchivo && !h.despues.infoArchivo) removed.add(h.libroId + ':' + h.antes.infoArchivo);
+      if (h.antes.infoArchivo && !h.despues.infoArchivo) {
+        removed.add(h.libroId + ':' + h.antes.infoArchivo);
+        removedDocs.add(h.antes.infoArchivo);
+      }
     }
     const patches = new Map();
     const docFiles = new Map();
+    const newGroups = new Map();
     for (const file of this.files) {
-      if (used.has(file.name)) continue;
-      const m = file.name.match(/^(.*?)\s+0?([123])([a-z])?\.(jpg|jpeg|png|webp|docx|pdf|txt|md)$/i);
+      if (used.has(file.name) || file.name.startsWith('~$') || fileCounts.get(file.name) > 1) continue;
+      const m = file.name.match(MEDIA_NAME_RE);
       if (!m || m[3]) continue;
-      const matches = byKey.get(keyTitle(m[1])) || [];
-      if (matches.length !== 1) continue;
-      const b = matches[0];
-      if (removed.has(b.id + ':' + file.name)) continue;
+      const k = keyTitle(m[1]);
+      if (!k) continue;
       const slot = m[2];
       const ext = '.' + m[4].toLowerCase();
-      const isImg = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext);
-      const isDoc = ['.docx', '.pdf', '.txt', '.md'].includes(ext);
-      if (slot === '1' && isImg && !(b.portadas && b.portadas.length)) {
-        const p = patches.get(b.id) || {}; if (!p.portadas) p.portadas = [file.name]; patches.set(b.id, p); used.add(file.name);
-      } else if (slot === '2' && isImg && !(b.contraportadas && b.contraportadas.length)) {
-        const p = patches.get(b.id) || {}; if (!p.contraportadas) p.contraportadas = [file.name]; patches.set(b.id, p); used.add(file.name);
-      } else if (slot === '3' && isDoc && !b.infoArchivo) {
-        const p = patches.get(b.id) || {}; if (!p.infoArchivo) { p.infoArchivo = file.name; if (ext === '.docx') docFiles.set(b.id, file); } patches.set(b.id, p); used.add(file.name);
+      const isImg = IMG_EXTS.has(ext);
+      const isDoc = DOC_EXTS.has(ext);
+      const matches = byKey.get(k) || [];
+      if (matches.length === 1) {
+        const b = matches[0];
+        if (removed.has(b.id + ':' + file.name)) continue;
+        if (slot === '1' && isImg && !(b.portadas && b.portadas.length)) {
+          const p = patches.get(b.id) || {}; if (!p.portadas) p.portadas = [file.name]; patches.set(b.id, p); used.add(file.name);
+        } else if (slot === '2' && isImg && !(b.contraportadas && b.contraportadas.length)) {
+          const p = patches.get(b.id) || {}; if (!p.contraportadas) p.contraportadas = [file.name]; patches.set(b.id, p); used.add(file.name);
+        } else if (slot === '3' && isDoc && !b.infoArchivo) {
+          const p = patches.get(b.id) || {}; if (!p.infoArchivo) { p.infoArchivo = file.name; if (ext === '.docx') docFiles.set(b.id, file); } patches.set(b.id, p); used.add(file.name);
+        }
+      } else if (matches.length === 0) {
+        let g = newGroups.get(k);
+        if (!g) { g = { key: k, baseName: m[1].trim(), img1: null, img2: null, docFile: null }; newGroups.set(k, g); }
+        if (slot === '1' && isImg && !g.img1) { g.img1 = file.name; g.baseName = m[1].trim(); }
+        else if (slot === '2' && isImg && !g.img2) { g.img2 = file.name; }
+        else if (slot === '3' && ext === '.docx' && !g.docFile && !removedDocs.has(file.name)) { g.docFile = file; if (!g.img1) g.baseName = m[1].trim(); }
       }
     }
-    if (!patches.size) return { emparejados: 0, pendientes: 0 };
-    let linked = 0;
-    for (const [id, patch] of [...patches.entries()].slice(0, maxBatch)) {
+    const canCreate = !this.provider.listBooks || typeof this.provider.add === 'function';
+    const creatable = canCreate ? [...newGroups.values()].filter(g => g.docFile) : [];
+    const patchEntries = [...patches.entries()];
+    if (!patchEntries.length && !creatable.length) return { emparejados: 0, creados: 0, pendientes: 0 };
+    let linked = 0, created = 0;
+    const patchBatch = patchEntries.slice(0, maxBatch);
+    for (const [id, patch] of patchBatch) {
       const idx = this.state.libros.findIndex(b => b.id === id);
       if (idx < 0) continue;
       const before = this.state.libros[idx];
@@ -125,7 +148,7 @@ class Catalogo {
         try {
           const buf = await this.provider.download(docFile);
           const fields = await docxFields(buf);
-          for (const k of ['paginas', 'sinopsis', 'genero', 'fechaPublicacion']) if (fields[k] && !before[k]) patch[k] = fields[k];
+          for (const k of ['autor', 'editorial', 'paginas', 'sinopsis', 'genero', 'fechaPublicacion']) if (fields[k] && !before[k]) patch[k] = fields[k];
         } catch { /* conserve file association even if docx parsing fails */ }
       }
       try {
@@ -134,8 +157,54 @@ class Catalogo {
         linked++;
       } catch { /* retry on next sync if row changed concurrently */ }
     }
-    if (linked) this.save();
-    return { emparejados: linked, pendientes: Math.max(0, patches.size - linked) };
+    const createBudget = Math.max(0, maxBatch - patchBatch.length);
+    const createBatch = creatable.slice(0, createBudget);
+    for (const g of createBatch) {
+      let fields = {};
+      if (this.provider.download) {
+        try {
+          const buf = await this.provider.download(g.docFile);
+          fields = await docxFields(buf);
+        } catch { /* fall back to filename title if docx parsing fails */ }
+      }
+      const titleFromDoc = String(fields.titulo || '').trim();
+      if (titleFromDoc && byKey.has(keyTitle(titleFromDoc))) continue;
+      const titulo = titleFromDoc || titleFromFileBase(g.baseName);
+      if (!titulo || byKey.has(keyTitle(titulo))) continue;
+      const hoy = new Date().toISOString().slice(0, 10);
+      const book = {
+        ...cleanBook({
+          titulo,
+          autor: fields.autor || '',
+          editorial: fields.editorial || '',
+          paginas: fields.paginas || '',
+          sinopsis: fields.sinopsis || '',
+          genero: fields.genero || '',
+          fechaPublicacion: fields.fechaPublicacion || '',
+          estado: 'Disponible',
+          fechaEntrada: hoy,
+          portadas: g.img1 ? [g.img1] : [],
+          contraportadas: g.img2 ? [g.img2] : [],
+          infoArchivo: g.docFile.name
+        }),
+        id: crypto.randomUUID(),
+        fila: 0
+      };
+      try {
+        if (this.provider.add) await this.provider.add(book);
+        this.state.libros.push(book);
+        const now = new Date().toISOString();
+        this.state.metaLibros[book.id] = { origen: 'hoja', creadoPor: '', creadoEn: now, modificadoPor: '', modificadoEn: '' };
+        for (const tk of new Set([g.key, keyTitle(book.titulo)].filter(Boolean))) {
+          if (!byKey.has(tk)) byKey.set(tk, []);
+          byKey.get(tk).push(book);
+        }
+        created++;
+      } catch { /* retry on next sync if provider rejected add */ }
+    }
+    if (linked || created) this.save();
+    const pendientes = Math.max(0, patchEntries.length - patchBatch.length) + Math.max(0, creatable.length - createBatch.length);
+    return { emparejados: linked, creados: created, pendientes };
   }
   linkPending() {
     return this.serial(async () => {
@@ -143,16 +212,17 @@ class Catalogo {
       try {
         if (this.provider.listBooks) this.state.libros = await this.provider.listBooks();
         this.files = (await this.provider.listMedia()).filter(f => safeName(f.name));
-        let total = 0, pending = 0;
+        let total = 0, created = 0, pending = 0;
         for (let round = 0; round < 40; round++) {
           const res = await this.autoLinkFromMedia({ maxBatch: 50 });
           total += res.emparejados;
+          created += res.creados || 0;
           pending = res.pendientes;
-          if (!res.emparejados || !pending) break;
+          if ((!res.emparejados && !(res.creados || 0)) || !pending) break;
         }
         this.lastSync = new Date().toISOString();
         this.lastError = '';
-        return { emparejados: total, pendientes: pending };
+        return { emparejados: total, creados: created, pendientes: pending };
       } catch (e) { this.lastError = e.message; throw e; }
       finally { this.busy = false; }
     });
@@ -337,20 +407,117 @@ class Catalogo {
   }
   bulk(files, usuario = '') {
     return this.serial(async () => {
-      const report = { subidos: 0, asociados: 0, avisos: [] };
+      const report = { subidos: 0, asociados: 0, creados: 0, avisos: [] };
+      const unmatched = [];
       for (const file of files) {
-        if (!safeName(file.name) || !/\.(jpg|jpeg|png|webp|docx|pdf|txt|md)$/i.test(file.name)) { report.avisos.push(file.name + ': nombre o formato no admitido.'); continue; }
+        if (!safeName(file.name) || file.name.startsWith('~$') || !/\.(jpg|jpeg|png|webp|docx|pdf|txt|md)$/i.test(file.name)) { report.avisos.push(file.name + ': nombre o formato no admitido.'); continue; }
         if (this.files.some(f => f.name === file.name)) { report.avisos.push(file.name + ': ya existe; usa Cambiar archivo en la ficha.'); continue; }
         const uploaded = await this.provider.upload(file.name, file.buffer, 'application/octet-stream'); this.files.push(uploaded); report.subidos++;
-        const stem = file.name.replace(/\.[^.]+$/, ''); const match = stem.match(/^(.*?)\s+0?([123])([a-z])?$/i);
+        const match = file.name.match(MEDIA_NAME_RE);
         const candidates = this.state.libros.filter(b => ['portadas', 'contraportadas'].some(k => (b[k] || []).includes(file.name)) || b.infoArchivo === file.name);
         // Exact associations imported from the original project take precedence.
         if (candidates.length) { report.asociados++; continue; }
-        const byTitle = match ? this.state.libros.filter(b => keyTitle(b.titulo) === keyTitle(match[1])) : [];
-        if (byTitle.length !== 1 || match?.[3]) { report.avisos.push(file.name + ': sin asociación inequívoca; asígnalo desde su ficha.'); continue; }
-        const b = byTitle[0], field = match[2] === '1' ? 'portadas' : match[2] === '2' ? 'contraportadas' : 'infoArchivo';
-        const patch = { [field]: field === 'infoArchivo' ? file.name : [file.name] };
-        await this.patchInside(b.id, patch, revision(b), 'archivo', usuario); report.asociados++;
+        if (!match || match[3]) { report.avisos.push(file.name + ': sin asociación inequívoca; asígnalo desde su ficha.'); continue; }
+        const k = keyTitle(match[1]);
+        const byTitle = k ? this.state.libros.filter(b => keyTitle(b.titulo) === k) : [];
+        if (byTitle.length > 1 || !k) { report.avisos.push(file.name + ': sin asociación inequívoca; asígnalo desde su ficha.'); continue; }
+        if (byTitle.length === 1) {
+          const b = byTitle[0];
+          const ext = '.' + match[4].toLowerCase();
+          const field = match[2] === '1' && IMG_EXTS.has(ext) ? 'portadas' : match[2] === '2' && IMG_EXTS.has(ext) ? 'contraportadas' : match[2] === '3' && DOC_EXTS.has(ext) ? 'infoArchivo' : '';
+          if (!field) { report.avisos.push(file.name + ': formato no corresponde al número ' + match[2] + '.'); continue; }
+          const patch = { [field]: field === 'infoArchivo' ? file.name : [file.name] };
+          if (field === 'infoArchivo' && ext === '.docx') {
+            try {
+              const fields = await docxFields(file.buffer);
+              for (const fk of ['autor', 'editorial', 'paginas', 'sinopsis', 'genero', 'fechaPublicacion']) if (fields[fk] && !b[fk]) patch[fk] = fields[fk];
+            } catch { /* keep file association even if docx parsing fails */ }
+          }
+          await this.patchInside(b.id, patch, revision(b), 'archivo', usuario); report.asociados++;
+        } else {
+          unmatched.push({ file, key: k, baseName: match[1].trim(), slot: match[2], ext: '.' + match[4].toLowerCase() });
+        }
+      }
+      if (unmatched.length) {
+        const canCreate = !this.provider.listBooks || typeof this.provider.add === 'function';
+        const used = new Set();
+        const existingKeys = new Set();
+        for (const b of this.state.libros) {
+          for (const n of [...(b.portadas || []), ...(b.contraportadas || []), ...(b.infoArchivo ? [b.infoArchivo] : [])]) used.add(n);
+          const tk = keyTitle(b.titulo);
+          if (tk) existingKeys.add(tk);
+        }
+        const groups = new Map();
+        for (const u of unmatched) {
+          let g = groups.get(u.key);
+          if (!g) { g = { key: u.key, baseName: u.baseName, img1: null, img2: null, docItem: null, items: [] }; groups.set(u.key, g); }
+          g.items.push(u);
+          if (u.slot === '1' && IMG_EXTS.has(u.ext) && !g.img1) { g.img1 = u.file.name; g.baseName = u.baseName; }
+          else if (u.slot === '2' && IMG_EXTS.has(u.ext) && !g.img2) { g.img2 = u.file.name; }
+          else if (u.slot === '3' && u.ext === '.docx' && !g.docItem) { g.docItem = u; if (!g.img1) g.baseName = u.baseName; }
+        }
+        // Also pick up any unused 01/02 covers already in the folder for groups that now have a 03.docx.
+        for (const g of groups.values()) {
+          if (!g.docItem) continue;
+          for (const f of this.files) {
+            if (used.has(f.name) || f.name.startsWith('~$')) continue;
+            const fm = f.name.match(MEDIA_NAME_RE);
+            if (!fm || fm[3] || keyTitle(fm[1]) !== g.key) continue;
+            const fext = '.' + fm[4].toLowerCase();
+            if (fm[2] === '1' && IMG_EXTS.has(fext) && !g.img1) { g.img1 = f.name; g.baseName = fm[1].trim(); }
+            else if (fm[2] === '2' && IMG_EXTS.has(fext) && !g.img2) { g.img2 = f.name; }
+          }
+        }
+        for (const g of groups.values()) {
+          let created = false;
+          if (canCreate && g.docItem) {
+            let fields = {};
+            try { fields = await docxFields(g.docItem.file.buffer); } catch { /* fall back to filename title */ }
+            const titleFromDoc = String(fields.titulo || '').trim();
+            const titulo = titleFromDoc || titleFromFileBase(g.baseName);
+            const dupDoc = titleFromDoc && existingKeys.has(keyTitle(titleFromDoc));
+            const dupTitle = !titulo || existingKeys.has(keyTitle(titulo));
+            if (!dupDoc && !dupTitle) {
+              const hoy = new Date().toISOString().slice(0, 10);
+              const book = {
+                ...cleanBook({
+                  titulo,
+                  autor: fields.autor || '',
+                  editorial: fields.editorial || '',
+                  paginas: fields.paginas || '',
+                  sinopsis: fields.sinopsis || '',
+                  genero: fields.genero || '',
+                  fechaPublicacion: fields.fechaPublicacion || '',
+                  estado: 'Disponible',
+                  fechaEntrada: hoy,
+                  portadas: g.img1 ? [g.img1] : [],
+                  contraportadas: g.img2 ? [g.img2] : [],
+                  infoArchivo: g.docItem.file.name
+                }),
+                id: crypto.randomUUID(),
+                fila: 0
+              };
+              if (this.provider.add) await this.provider.add(book);
+              const now = new Date().toISOString();
+              const meta = { origen: 'web', creadoPor: String(usuario || ''), creadoEn: now, modificadoPor: String(usuario || ''), modificadoEn: now };
+              this.state.metaLibros[book.id] = meta;
+              this.state.libros.push(book);
+              this.history('alta', null, book, usuario);
+              existingKeys.add(g.key);
+              existingKeys.add(keyTitle(book.titulo));
+              report.creados++;
+              created = true;
+              const attached = new Set([g.img1, g.img2, g.docItem.file.name].filter(Boolean));
+              for (const u of g.items) {
+                if (attached.has(u.file.name)) report.asociados++;
+                else report.avisos.push(u.file.name + ': sin asociación inequívoca; asígnalo desde su ficha.');
+              }
+            }
+          }
+          if (!created) {
+            for (const u of g.items) report.avisos.push(u.file.name + ': sin asociación inequívoca; asígnalo desde su ficha.');
+          }
+        }
       }
       this.save(); return report;
     });

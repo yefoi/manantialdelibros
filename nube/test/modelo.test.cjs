@@ -2,7 +2,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const ExcelJS = require('exceljs');
-const { cleanBook, writeExcel, readExcel, rowsToBooks, HEADERS, bookToRow, revision } = require('../modelo.cjs');
+const { cleanBook, writeExcel, readExcel, rowsToBooks, HEADERS, bookToRow, revision, titleFromFileBase, docxFields } = require('../modelo.cjs');
+const JSZip = require('jszip');
 const sample = () => ({ ...cleanBook({ titulo: 'El río', autor: 'Autora', estado: 'Disponible', estanteria: '0', fechaEntrada: '2026-11-17', portadas: ['río 01.jpg'] }), id: 'r2' });
 test('El Excel preparado conserva IDs, estantería cero, fechas y asociaciones', async () => {
   const book = sample(), buffer = await writeExcel([book]), loaded = await readExcel(buffer);
@@ -25,3 +26,15 @@ test('Los textos que parecen fórmulas se exportan como texto', async () => {
   const b = sample(); b.titulo = '=HYPERLINK("https://example.com")'; const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await writeExcel([b])); assert.equal(wb.getWorksheet('Catalogo').getCell('B2').type, ExcelJS.ValueType.String);
 });
 test('Rechaza archivos sin ZIP válido', async () => { await assert.rejects(readExcel(Buffer.from('No es un excel')), /válido/); });
+test('Reconstruye títulos con artículo invertido y extrae campos de docx con saltos de línea y entidades XML', async () => {
+  assert.equal(titleFromFileBase('Dios de las pequeñas cosas,El'), 'El Dios de las pequeñas cosas');
+  assert.equal(titleFromFileBase('¡escapa, Cris!'), '¡Escapa, Cris!');
+  assert.equal(titleFromFileBase('habana, la'), 'La habana');
+  const zip = new JSZip();
+  zip.file('word/document.xml', '<w:document><w:body><w:p><w:r><w:t>TITULO: L&apos;amour&#8217;s</w:t><w:br/><w:t>AUTOR: Ana</w:t><w:br/><w:t>PAGINA: 210</w:t><w:br/><w:t>SINOPSIS:</w:t></w:r></w:p><w:p><w:r><w:t>Historia breve.</w:t></w:r></w:p></w:body></w:document>');
+  const fields = await docxFields(await zip.generateAsync({ type: 'nodebuffer' }));
+  assert.equal(fields.titulo, "L'amour’s");
+  assert.equal(fields.autor, 'Ana');
+  assert.equal(fields.paginas, '210');
+  assert.equal(fields.sinopsis, 'Historia breve.');
+});

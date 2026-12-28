@@ -108,3 +108,108 @@ test('Las fotos subidas desde la web usan el convenio oficial 01/02 y añaden le
   const u3=await c.upload(b1.id,'portada',img,'.jpg',u2._revision);
   assert.deepEqual(u3.portadas,['bosque animado, el 01a.jpg']);
 });
+test('Crea libros en web y hoja automáticamente desde Drive cuando existe 03.docx (con o sin portadas) e ignora fotos sin docx',async t=>{
+  const sheetBooks=[];
+  const docEscapa=await buildDocx({titulo:'¡Escapa, Cris!',autor:'Autora Prueba',paginas:'180',editorial:'SM',sinopsis:'Aventura escolar.'});
+  const docDios=await buildDocx({autor:'Arundhati Roy',paginas:'384',editorial:'Anagrama',sinopsis:'Novela en Kerala.'});
+  const docSolo=await buildDocx({titulo:'Solo documento',autor:'Escritor',paginas:'90',editorial:'Alba',sinopsis:'Sin portadas.'});
+  const buffers={
+    '¡escapa,Cris! 03.docx':docEscapa,
+    'Dios de las pequeñas cosas,El 03.docx':docDios,
+    'solo documento 03.docx':docSolo
+  };
+  const mediaFiles=[
+    {id:'f1',name:'¡escapa, Cris! 01.jpg',size:100,tag:'t1'},
+    {id:'f2',name:'¡escapa, Cris! 02.jpg',size:101,tag:'t2'},
+    {id:'f3',name:'¡escapa,Cris! 03.docx',size:docEscapa.length,tag:'t3'},
+    {id:'f4',name:'Dios de las pequeñas cosas,El 01.jpg',size:102,tag:'t4'},
+    {id:'f5',name:'Dios de las pequeñas cosas,El 02.jpg',size:103,tag:'t5'},
+    {id:'f6',name:'Dios de las pequeñas cosas,El 03.docx',size:docDios.length,tag:'t6'},
+    {id:'f7',name:'solo documento 03.docx',size:docSolo.length,tag:'t7'},
+    {id:'f8',name:'sin ficha 01.jpg',size:104,tag:'t8'},
+    {id:'f9',name:'sin ficha 02.jpg',size:105,tag:'t9'}
+  ];
+  const provider={
+    name:'Google Sheets + Drive',
+    listMedia:async()=>mediaFiles,
+    listBooks:async()=>sheetBooks.map(b=>({...b})),
+    download:async f=>buffers[f.name]||Buffer.from('img'),
+    add:async b=>{sheetBooks.push({...b,fila:sheetBooks.length+2});return b;},
+    patch:async(id,patch)=>{const i=sheetBooks.findIndex(x=>x.id===id);sheetBooks[i]={...sheetBooks[i],...patch};return{...sheetBooks[i]};}
+  };
+  const c=fixture(t,provider);
+  await c.sync();
+  assert.equal(sheetBooks.length,3,'debe añadir los 3 libros con .docx a la hoja');
+  assert.equal(c.state.libros.length,3,'debe mostrar los 3 libros en la web');
+  const escapa=c.state.libros.find(b=>b.titulo==='¡Escapa, Cris!');
+  assert.ok(escapa);
+  assert.equal(escapa.estado,'Disponible');
+  assert.equal(escapa.autor,'Autora Prueba');
+  assert.equal(escapa.editorial,'SM');
+  assert.equal(escapa.paginas,'180');
+  assert.equal(escapa.sinopsis,'Aventura escolar.');
+  assert.deepEqual(escapa.portadas,['¡escapa, Cris! 01.jpg']);
+  assert.deepEqual(escapa.contraportadas,['¡escapa, Cris! 02.jpg']);
+  assert.equal(escapa.infoArchivo,'¡escapa,Cris! 03.docx');
+  const dios=c.state.libros.find(b=>b.infoArchivo==='Dios de las pequeñas cosas,El 03.docx');
+  assert.ok(dios);
+  assert.equal(dios.titulo,'El Dios de las pequeñas cosas');
+  assert.equal(dios.estado,'Disponible');
+  assert.equal(dios.autor,'Arundhati Roy');
+  assert.deepEqual(dios.portadas,['Dios de las pequeñas cosas,El 01.jpg']);
+  assert.deepEqual(dios.contraportadas,['Dios de las pequeñas cosas,El 02.jpg']);
+  const solo=c.state.libros.find(b=>b.titulo==='Solo documento');
+  assert.ok(solo);
+  assert.equal(solo.estado,'Disponible');
+  assert.deepEqual(solo.portadas,[]);
+  assert.equal(solo.infoArchivo,'solo documento 03.docx');
+  // No debe duplicar en sincronizaciones posteriores ni crear libro para fotos sin .docx
+  await c.sync();
+  assert.equal(sheetBooks.length,3);
+  assert.equal(c.state.libros.length,3);
+  // Si se quita el .docx manualmente (sin poder borrarlo en Drive), no debe recrear un libro fantasma
+  await c.removeMedia(solo.id,'solo documento 03.docx',revision(c.get(solo.id)));
+  await c.sync();
+  assert.equal(sheetBooks.length,3);
+});
+test('Subida por lotes crea libro en web y hoja al subir portada, contraportada y 03.docx (o al añadir 03.docx después)',async t=>{
+  const sheetBooks=[];
+  const stored=new Map();
+  const provider={
+    name:'Google Sheets + Drive',
+    listMedia:async()=>[...stored.values()].map(x=>({id:x.name,name:x.name,size:x.buffer.length,tag:'t'})),
+    listBooks:async()=>sheetBooks.map(b=>({...b})),
+    upload:async(name,buffer)=>{stored.set(name,{name,buffer});return{id:name,name,size:buffer.length,tag:'t'};},
+    download:async f=>stored.get(f.name).buffer,
+    add:async b=>{sheetBooks.push({...b,fila:sheetBooks.length+2});return b;},
+    patch:async(id,patch)=>{const i=sheetBooks.findIndex(x=>x.id===id);sheetBooks[i]={...sheetBooks[i],...patch};return{...sheetBooks[i]};}
+  };
+  const c=fixture(t,provider);
+  const doc1=await buildDocx({titulo:'El viento en los sauces',autor:'Kenneth Grahame',paginas:'240',editorial:'Alianza',sinopsis:'Clásico ilustrado.'});
+  const r1=await c.bulk([
+    {name:'viento en los sauces, el 01.jpg',buffer:Buffer.from('img1')},
+    {name:'viento en los sauces, el 02.jpg',buffer:Buffer.from('img2')},
+    {name:'viento en los sauces, el 03.docx',buffer:doc1}
+  ],'Antonio');
+  assert.equal(r1.subidos,3);assert.equal(r1.asociados,3);assert.equal(r1.creados,1);assert.equal(r1.avisos.length,0);
+  assert.equal(sheetBooks.length,1);
+  assert.equal(sheetBooks[0].titulo,'El viento en los sauces');
+  assert.equal(sheetBooks[0].estado,'Disponible');
+  assert.equal(sheetBooks[0].autor,'Kenneth Grahame');
+  assert.deepEqual(sheetBooks[0].portadas,['viento en los sauces, el 01.jpg']);
+  assert.deepEqual(sheetBooks[0].contraportadas,['viento en los sauces, el 02.jpg']);
+  assert.equal(sheetBooks[0].infoArchivo,'viento en los sauces, el 03.docx');
+  // Subir primero solo fotos no crea libro; subir después su 03.docx lo crea enlazando las fotos previas
+  const r2=await c.bulk([
+    {name:'noche oscura, la 01.jpg',buffer:Buffer.from('img3')},
+    {name:'noche oscura, la 02.jpg',buffer:Buffer.from('img4')}
+  ],'Antonio');
+  assert.equal(r2.creados,0);assert.equal(r2.avisos.length,2);assert.equal(sheetBooks.length,1);
+  const doc2=await buildDocx({titulo:'La noche oscura',autor:'Autora Dos',paginas:'110',editorial:'Cátedra',sinopsis:'Poemas.'});
+  const r3=await c.bulk([{name:'noche oscura, la 03.docx',buffer:doc2}],'Antonio');
+  assert.equal(r3.creados,1);assert.equal(r3.asociados,1);assert.equal(r3.avisos.length,0);
+  assert.equal(sheetBooks.length,2);
+  assert.deepEqual(sheetBooks[1].portadas,['noche oscura, la 01.jpg']);
+  assert.deepEqual(sheetBooks[1].contraportadas,['noche oscura, la 02.jpg']);
+  assert.equal(sheetBooks[1].infoArchivo,'noche oscura, la 03.docx');
+});

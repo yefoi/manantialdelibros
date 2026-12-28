@@ -9,7 +9,7 @@ const HEADERS = ['ARTICULO', 'TITULO', 'AUTOR', 'EDITORIAL', 'SIGNATURA', 'ESTAN
 const FIELDS = ['articulo', 'titulo', 'autor', 'editorial', 'signatura', 'estanteria', 'balda', 'estado', 'fechaEntrada', 'fechaSalida', 'observaciones', 'id', 'paginas', 'sinopsis', 'genero', 'fechaPublicacion', 'portadas', 'contraportadas', 'infoArchivo'];
 const ESTADOS = ['', 'Disponible', 'Prestado', 'Donado'];
 const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const keyTitle = s => norm(s).replace(/^(el|la|los|las|un|una|unos|unas) /, '').replace(/ (el|la|los|las|un|una)$/, '');
+const keyTitle = s => norm(s).replace(/^(el|la|los|las|un|una|unos|unas) /, '').replace(/ (el|la|los|las|un|una|unos|unas)$/, '');
 function error(message, status = 400) { return Object.assign(new Error(message), { status }); }
 function safeName(s) { return typeof s === 'string' && s.length > 0 && s.length < 240 && !/[\\/\x00-\x1f]/.test(s) && s !== '.' && s !== '..'; }
 function text(v) {
@@ -124,16 +124,49 @@ function atomic(file, obj) {
 function assertUnchanged(actual, before, patch) {
   for (const field of Object.keys(patch)) if (JSON.stringify(actual[field] ?? '') !== JSON.stringify(before[field] ?? '')) throw error('Ese libro cambió en la hoja desde que abriste la ficha. Recarga y revisa los datos antes de guardar.', 409);
 }
+function decodeXml(s) {
+  return String(s ?? '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&amp;/g, '&');
+}
 async function docxFields(buffer) {
   if (buffer.length > 5 * 1024 * 1024) throw error('El documento supera 5 MB.');
   const zip = await JSZip.loadAsync(buffer); const f = zip.file('word/document.xml'); if (!f) return {};
   if (f._data?.uncompressedSize > 5 * 1024 * 1024) throw error('El texto descomprimido es demasiado grande.');
   const xml = await f.async('string');
-  const plain = xml.replace(/<\/w:p>/g, '\n').replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-  const alias = { titulo: 'titulo', autor: 'autor', paginas: 'paginas', editorial: 'editorial', sinopsis: 'sinopsis', genero: 'genero', 'fecha de publicacion': 'fechaPublicacion' };
+  const plain = decodeXml(xml.replace(/<\/w:p>|<w:br\b[^>]*\/>/g, '\n').replace(/<[^>]*>/g, ''));
+  const alias = {
+    titulo: 'titulo', titutlo: 'titulo', 'titulo segundo': 'titulo',
+    autor: 'autor', autora: 'autor', autores: 'autor',
+    pagina: 'paginas', paginas: 'paginas', 'pagina s': 'paginas', 'n paginas': 'paginas', 'numero de paginas': 'paginas',
+    editorial: 'editorial', editoria: 'editorial', ediorial: 'editorial', editor: 'editorial',
+    sinopsis: 'sinopsis', sisnopsis: 'sinopsis', sipnosis: 'sinopsis', sisnopsi: 'sinopsis', resenas: 'sinopsis', resena: 'sinopsis',
+    genero: 'genero',
+    'fecha de publicacion': 'fechaPublicacion', publicacion: 'fechaPublicacion'
+  };
   const out = {}; let current;
-  for (const line of plain.split('\n')) { const m = line.match(/^\s*([^:]{3,25}):\s*(.*)$/); if (m && alias[norm(m[1])]) { current = alias[norm(m[1])]; out[current] = m[2]; } else if (current && line.trim()) out[current] += ' ' + line.trim(); }
+  for (const line of plain.split('\n')) {
+    const m = line.match(/^\s*([^:]{3,25}):\s*(.*)$/);
+    if (m && alias[norm(m[1])]) {
+      current = alias[norm(m[1])];
+      out[current] = m[2].trim();
+    } else if (current && line.trim()) {
+      out[current] = (out[current] ? out[current] + ' ' : '') + line.trim();
+    }
+  }
   return out;
+}
+function titleFromFileBase(base) {
+  let t = String(base ?? '').trim();
+  if (!t) return '';
+  const m = t.match(/^(.*?),\s*(el|la|los|las|un|una|unos|unas)\s*$/i);
+  if (m && m[1].trim()) {
+    const art = m[2].toLowerCase();
+    t = art[0].toUpperCase() + art.slice(1) + ' ' + m[1].trim();
+  }
+  return t.replace(/^([¡¿"«'(\s]*)([a-záéíóúñü])/, (_, pre, ch) => pre + ch.toUpperCase());
 }
 function escapeXml(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -168,4 +201,4 @@ function docBaseName(book) {
   if (!t) return cleanFile(book.id || 'libro');
   return articulo ? cleanFile(t + ', ' + articulo.toLowerCase()) : t;
 }
-module.exports = { HEADERS, FIELDS, ESTADOS, norm, keyTitle, error, safeName, cleanBook, rowsToBooks, splitTitle, bookToRow, revision, readExcel, writeExcel, readJson, atomic, assertUnchanged, docxFields, buildDocx, docBaseName };
+module.exports = { HEADERS, FIELDS, ESTADOS, norm, keyTitle, error, safeName, cleanBook, rowsToBooks, splitTitle, bookToRow, revision, readExcel, writeExcel, readJson, atomic, assertUnchanged, docxFields, buildDocx, docBaseName, titleFromFileBase };

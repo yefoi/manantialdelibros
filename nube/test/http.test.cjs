@@ -190,3 +190,25 @@ test('Origen web/hoja oculto al público, visible a socios y seguimiento por soc
   const act2=await(await fetch(root+'/api/actividad',{headers:{Cookie:await login(root)}})).json();
   assert.equal(act2.totales.web,1);assert.equal(act2.usuarios.find(u=>u.usuario==='maria').altas,1);
 });
+test('POST /api/archivos con portada, contraportada y 03.docx crea el libro como Disponible',async t=>{
+  const { buildDocx }=require('../modelo.cjs');
+  const { root }=await setup(t);
+  const cookie=await login(root);
+  const img=await sharp({create:{width:20,height:30,channels:3,background:'#4c6e87'}}).jpeg().toBuffer();
+  const doc=await buildDocx({titulo:'¡Escapa, Cris!',autor:'Autora',paginas:'150',editorial:'SM',sinopsis:'Sinopsis HTTP.'});
+  const form=new FormData();
+  form.append('archivos',new Blob([img],{type:'image/jpeg'}),'¡escapa, Cris! 01.jpg');
+  form.append('archivos',new Blob([img],{type:'image/jpeg'}),'¡escapa, Cris! 02.jpg');
+  form.append('archivos',new Blob([doc]),'¡escapa,Cris! 03.docx');
+  const res=await fetch(root+'/api/archivos',{method:'POST',headers:{Cookie:cookie},body:form});
+  assert.equal(res.status,200);
+  const rep=await res.json();
+  assert.equal(rep.subidos,3);assert.equal(rep.asociados,3);assert.equal(rep.creados,1);assert.equal(rep.avisos.length,0);
+  const list=await(await fetch(root+'/api/libros')).json();
+  assert.equal(list.libros.length,1);
+  assert.equal(list.libros[0].titulo,'¡Escapa, Cris!');
+  assert.equal(list.libros[0].estado,'Disponible');
+  assert.deepEqual(list.libros[0].portadas,['¡escapa, Cris! 01.jpg']);
+  assert.deepEqual(list.libros[0].contraportadas,['¡escapa, Cris! 02.jpg']);
+  assert.equal(list.libros[0].infoArchivo,'¡escapa,Cris! 03.docx');
+});
