@@ -69,3 +69,7 @@ test('Google usa subcarpeta _papelera como respaldo en carpetas compartidas de o
   assert.equal(restored.id,'id-ajena');
   assert.ok(calls.some(c=>c.o.method==='PATCH'&&c.url.includes('addParents=carpeta-compartida')&&c.url.includes('removeParents=id-subpapelera')));
 });
+test('Google muestra un mensaje claro si el enlace apunta a un Excel .xlsx sin convertir a Google Sheets',async()=>{
+  const provider=new Google({GOOGLE_SHEET_ID:'xlsx-file',GOOGLE_FOLDER_ID:'f'},'.',{client:{getAccessToken:async()=>({token:'test-token'})},fetcher:async()=>new Response(JSON.stringify({error:{message:'This operation is not supported for this document. The document must not be an Office file.'}}),{status:400,headers:{'Content-Type':'application/json'}})});
+  await assert.rejects(provider.listBooks(),e=>e.status===400&&/Guardar como hoja de cálculo de Google/.test(e.message));
+});

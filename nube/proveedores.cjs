@@ -26,6 +26,9 @@ async function request(url, { token, method = 'GET', body, headers = {}, raw = f
   const res = await fetcher(url, { method, headers: { Authorization: 'Bearer ' + token, ...(body && !Buffer.isBuffer(body) ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body && (Buffer.isBuffer(body) || typeof body === 'string' ? body : JSON.stringify(body)), signal: AbortSignal.timeout(45000) });
   if (!res.ok) {
     let detail = ''; try { const j = await res.json(); detail = j.error?.message || ''; } catch { }
+    if (res.status === 400 && /must not be an Office file|operation is not supported for this document/i.test(detail)) {
+      throw error('Ese enlace apunta a un archivo Excel (.xlsx) en Drive, no a una hoja nativa de Google Sheets. Ábrelo en Drive, pulsa «Archivo → Guardar como hoja de cálculo de Google» y pega el enlace de la copia nueva.', 400);
+    }
     throw error(res.status === 401 ? 'La conexión ha caducado. Vuelve a conectar la cuenta.' : res.status === 429 ? 'El proveedor pide esperar. Inténtalo dentro de un minuto.' : 'El proveedor rechazó la operación (' + res.status + '). ' + detail.slice(0, 350), res.status === 409 || res.status === 412 ? 409 : 503);
   }
   if (raw) return Buffer.from(await res.arrayBuffer());
