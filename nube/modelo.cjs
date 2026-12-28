@@ -217,4 +217,82 @@ function docBaseName(book) {
   if (!t) return cleanFile(book.id || 'libro');
   return articulo ? cleanFile(t + ', ' + articulo.toLowerCase()) : t;
 }
-module.exports = { HEADERS, FIELDS, SHEET_FIELDS, EXTRA_FIELDS, ESTADOS, norm, keyTitle, error, safeName, cleanBook, detectSchema, rowsToBooks, splitTitle, bookToRow, revision, readExcel, writeExcel, readJson, atomic, assertUnchanged, docxFields, buildDocx, docBaseName, titleFromFileBase };
+const ROMAN_MAP = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
+function extractVolume(s) {
+  const t = norm(s);
+  if (!t) return '';
+  const mVol = t.match(/\b(?:vol(?:umen)?|tomo|parte|libro|n|num)\s+(i|ii|iii|iv|v|vi|vii|viii|ix|x|\d{1,2})\b/);
+  if (mVol) return String(ROMAN_MAP[mVol[1]] || Number(mVol[1]));
+  const mEnd = t.match(/\s(i|ii|iii|iv|v|vi|vii|viii|ix|x|\d{1,2})$/);
+  if (mEnd) return String(ROMAN_MAP[mEnd[1]] || Number(mEnd[1]));
+  return '';
+}
+function sameVolume(a, b) {
+  return extractVolume(a) === extractVolume(b);
+}
+function parseMediaFile(fileName) {
+  if (!safeName(fileName) || fileName.startsWith('~$')) return null;
+  const extMatch = fileName.match(/\.(jpg|jpeg|png|webp|docx|pdf|txt|md)$/i);
+  if (!extMatch) return null;
+  const ext = '.' + extMatch[1].toLowerCase();
+  const isImg = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext);
+  const isDoc = ['.docx', '.pdf', '.txt', '.md'].includes(ext);
+  let stem = fileName.slice(0, -ext.length).trim();
+  let tomo = '';
+  let copyTag = '';
+  const mTomo = stem.match(/^(.*?)\s*[\(\[\{]\s*([IVX]{1,4})\s*[\)\]\}]\s*$/);
+  if (mTomo && mTomo[1].trim()) {
+    tomo = mTomo[2].toUpperCase();
+    stem = mTomo[1].trim();
+  } else {
+    const mCopy = stem.match(/^(.*?)\s*[\(\[\{]\s*(\d{1,2})\s*[\)\]\}]\s*$/);
+    if (mCopy && mCopy[1].trim()) {
+      copyTag = '(' + mCopy[2] + ')';
+      stem = mCopy[1].trim();
+    }
+  }
+  const m = stem.match(/^(.*?)[\s_-]+0?([123])(?:\s*([a-z])|-([2-9]))?$/i);
+  if (!m) return null;
+  let baseName = m[1].trim();
+  if (!baseName) return null;
+  const slot = m[2];
+  const variant = (m[3] ? m[3].toLowerCase() : '') || (m[4] ? '-' + m[4] : '') || copyTag;
+  if (tomo) {
+    const mi = baseName.match(/^(.*?),\s*(el|la|los|las|un|una|unos|unas)\s*$/i);
+    if (mi) baseName = mi[2] + ' ' + mi[1].trim();
+    baseName = baseName + ' ' + tomo;
+  }
+  const key = keyTitle(baseName);
+  if (!key) return null;
+  return { baseName, key, slot, variant, ext, isImg, isDoc, tomo };
+}
+function levenshtein(a, b) {
+  if (a === b) return 0;
+  const la = a.length, lb = b.length;
+  if (!la) return lb;
+  if (!lb) return la;
+  let prev = new Array(lb + 1);
+  let curr = new Array(lb + 1);
+  for (let j = 0; j <= lb; j++) prev[j] = j;
+  for (let i = 1; i <= la; i++) {
+    curr[0] = i;
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= lb; j++) {
+      const cost = b.charCodeAt(j - 1) === ca ? 0 : 1;
+      const del = prev[j] + 1;
+      const ins = curr[j - 1] + 1;
+      const sub = prev[j - 1] + cost;
+      curr[j] = del < ins ? (del < sub ? del : sub) : (ins < sub ? ins : sub);
+    }
+    const tmp = prev; prev = curr; curr = tmp;
+  }
+  return prev[lb];
+}
+function titleSimilarity(a, b) {
+  if (a === b) return 1;
+  const max = Math.max(a.length, b.length);
+  if (!max) return 1;
+  if (Math.abs(a.length - b.length) > Math.max(2, Math.floor(max * 0.16))) return 0;
+  return 1 - levenshtein(a, b) / max;
+}
+module.exports = { HEADERS, FIELDS, SHEET_FIELDS, EXTRA_FIELDS, ESTADOS, norm, keyTitle, error, safeName, cleanBook, detectSchema, rowsToBooks, splitTitle, bookToRow, revision, readExcel, writeExcel, readJson, atomic, assertUnchanged, docxFields, buildDocx, docBaseName, titleFromFileBase, extractVolume, sameVolume, parseMediaFile, titleSimilarity };

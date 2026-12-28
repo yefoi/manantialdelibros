@@ -254,14 +254,25 @@ test('En modo hoja Excel A:K conserva portadas y sinopsis locales entre sincroni
   assert.equal(c.get('r4').sinopsis,'Sinopsis local.');
   assert.deepEqual(c.get('r4').portadas,['¡escapa, Cris! 01.jpg']);
 });
-test('Emparejado masivo usa addMany, enlaza 03.docx por titulo interno y evita redescargar ambiguos',async t=>{
+test('Emparejado masivo usa addMany, prioriza disponibles, desempata por editorial y tolera erratas y variantes',async t=>{
   let rows=[
     {...cleanBook({titulo:'Manual para los maestros de escuelas de párvulos',autor:'',editorial:'',estado:'Disponible'}),id:'r2',fila:2},
     {...cleanBook({titulo:'Como agua para chocolate',autor:'Laura Esquivel',editorial:'Debolsillo',estado:'Disponible'}),id:'r3',fila:3},
-    {...cleanBook({titulo:'Como agua para chocolate',autor:'Laura Esquivel',editorial:'Debolsillo',estado:'Donado'}),id:'r4',fila:4}
+    {...cleanBook({titulo:'Como agua para chocolate',autor:'Laura Esquivel',editorial:'Debolsillo',estado:'Donado'}),id:'r4',fila:4},
+    {...cleanBook({titulo:'Los santos inocentes',autor:'Miguel Delibes',editorial:'Destino',estado:'Disponible'}),id:'r5',fila:5},
+    {...cleanBook({titulo:'Los santos inocentes',autor:'Miguel Delibes',editorial:'Austral',estado:'Disponible'}),id:'r6',fila:6},
+    {...cleanBook({titulo:'Los pilares de la tierra',autor:'Ken Follett',editorial:'Plaza',estado:'Disponible',portadas:['pilares de la tierra, los 01.jpg']}),id:'r7',fila:7},
+    {...cleanBook({titulo:'Los pilares de la tierra',autor:'Ken Follett',editorial:'Debolsillo',estado:'Disponible'}),id:'r8',fila:8},
+    {...cleanBook({titulo:'La España de los Reyes Católicos',autor:'Autor',editorial:'Ed',estado:'Disponible'}),id:'r9',fila:9},
+    {...cleanBook({titulo:'La piedra lunar I',autor:'Wilkie Collins',editorial:'Ed',estado:'Disponible'}),id:'r10',fila:10},
+    {...cleanBook({titulo:'La piedra lunar II',autor:'Wilkie Collins',editorial:'Ed',estado:'Disponible'}),id:'r11',fila:11},
+    {...cleanBook({titulo:'Ya completo',autor:'A',editorial:'E',estado:'Disponible',infoArchivo:'ya completo 03.docx'}),id:'r12',fila:12}
   ];
   const docCoincide=await buildDocx({titulo:'Manual para los maestros de escuelas de párvulos',autor:'Autora',paginas:'120',editorial:'Ed',sinopsis:'Manual real.'});
-  const docAmbiguo=await buildDocx({titulo:'Como agua para chocolate',autor:'Laura Esquivel',paginas:'240',editorial:'Debolsillo',sinopsis:'Novela.'});
+  const docChoco=await buildDocx({titulo:'Como agua para chocolate',autor:'Laura Esquivel',paginas:'240',editorial:'Debolsillo',sinopsis:'Novela.'});
+  const docSantosA=await buildDocx({titulo:'Los santos inocentes',autor:'Miguel Delibes',paginas:'180',editorial:'Austral',sinopsis:'Edición Austral.'});
+  const docSantosB=await buildDocx({titulo:'Los santos inocentes',autor:'Miguel Delibes',paginas:'190',editorial:'Destino',sinopsis:'Edición Destino.'});
+  const docYaCompleto=await buildDocx({titulo:'Ya completo',autor:'A',paginas:'100',editorial:'E',sinopsis:'Otro.'});
   const docA=await buildDocx({titulo:'Libro Nuevo A',autor:'Autor A',paginas:'100',editorial:'Ed A',sinopsis:'Sin A'});
   const docB=await buildDocx({titulo:'Libro Nuevo B',autor:'Autor B',paginas:'200',editorial:'Ed B',sinopsis:'Sin B'});
   const downloads=[];
@@ -269,9 +280,17 @@ test('Emparejado masivo usa addMany, enlaza 03.docx por titulo interno y evita r
   const media=[
     {id:'m1',name:'manual para los maestros de párvulos 01.jpg',size:50,tag:'t1'},
     {id:'m2',name:'manual para los maestros de párvulos 03.docx',size:docCoincide.length,tag:'t2'},
-    {id:'m3',name:'como agua para chocolote 03.docx',size:docAmbiguo.length,tag:'t3'},
-    {id:'m4',name:'libro nuevo a 03.docx',size:docA.length,tag:'t4'},
-    {id:'m5',name:'libro nuevo b 03.docx',size:docB.length,tag:'t5'}
+    {id:'m3',name:'como agua para chocolote 03.docx',size:docChoco.length,tag:'t3'},
+    {id:'m4',name:'santos inocentes, los 01a.jpg',size:50,tag:'t4'},
+    {id:'m5',name:'santos inocentes, los 03a.docx',size:docSantosA.length,tag:'t5'},
+    {id:'m6',name:'santos inocentes, los 01b.jpg',size:50,tag:'t6'},
+    {id:'m7',name:'santos inocentes, los 03b.docx',size:docSantosB.length,tag:'t7'},
+    {id:'m8',name:'pilares de la tierra, los 01 (2).jpg',size:50,tag:'t8'},
+    {id:'m9',name:'españa de los reyes católiocos, la 01.jpg',size:50,tag:'t9'},
+    {id:'m10',name:'piedra lunar, la 01 (II).jpg',size:50,tag:'t10'},
+    {id:'m11',name:'otro nombre raro 03.docx',size:docYaCompleto.length,tag:'t11'},
+    {id:'m12',name:'libro nuevo a 03.docx',size:docA.length,tag:'t12'},
+    {id:'m13',name:'libro nuevo b 03.docx',size:docB.length,tag:'t13'}
   ];
   const provider={
     name:'Google Sheets + Drive',
@@ -281,7 +300,10 @@ test('Emparejado masivo usa addMany, enlaza 03.docx por titulo interno y evita r
     download:async f=>{
       downloads.push(f.name);
       if(f.name.includes('manual'))return docCoincide;
-      if(f.name.includes('chocolote'))return docAmbiguo;
+      if(f.name.includes('chocolote'))return docChoco;
+      if(f.name.includes('03a'))return docSantosA;
+      if(f.name.includes('03b'))return docSantosB;
+      if(f.name.includes('raro'))return docYaCompleto;
       if(f.name.includes('nuevo a'))return docA;
       return docB;
     },
@@ -296,12 +318,26 @@ test('Emparejado masivo usa addMany, enlaza 03.docx por titulo interno y evita r
   const res=await c.linkPending();
   assert.equal(addManyCalls,1,'debe usar addMany en lote para los 2 libros nuevos');
   assert.equal(res.creados,2);
-  assert.equal(res.emparejados,1,'debe enlazar el manual por su TITULO interno sin duplicarlo');
-  assert.equal(rows.length,5);
+  assert.equal(rows.length,13);
+  // Manual enlazado por TITULO interno sin duplicar
   assert.deepEqual(c.get('r2').portadas,['manual para los maestros de párvulos 01.jpg']);
   assert.equal(c.get('r2').infoArchivo,'manual para los maestros de párvulos 03.docx');
-  // En la siguiente sincronizacion no vuelve a descargar el docx ambiguo
+  // Errata leve "como agua para chocolote" va al ejemplar Disponible (r3) y NO al Donado (r4)
+  assert.equal(c.get('r3').infoArchivo,'como agua para chocolote 03.docx');
+  assert.equal(c.get('r4').infoArchivo,'');
+  // Variantes 01a/01b desempatadas por Editorial del .docx (Austral -> r6, Destino -> r5)
+  assert.deepEqual(c.get('r5').portadas,['santos inocentes, los 01b.jpg']);
+  assert.deepEqual(c.get('r6').portadas,['santos inocentes, los 01a.jpg']);
+  // Variante (2) va al segundo ejemplar sin pisar el primero
+  assert.deepEqual(c.get('r7').portadas,['pilares de la tierra, los 01.jpg']);
+  assert.deepEqual(c.get('r8').portadas,['pilares de la tierra, los 01 (2).jpg']);
+  // Errata leve en foto se enlaza al libro correcto
+  assert.deepEqual(c.get('r9').portadas,['españa de los reyes católiocos, la 01.jpg']);
+  // Tomo (II) va al Tomo II (r11) y NO al Tomo I (r10)
+  assert.deepEqual(c.get('r10').portadas,[]);
+  assert.deepEqual(c.get('r11').portadas,['piedra lunar, la 01 (II).jpg']);
+  // En la siguiente sincronizacion no vuelve a descargar el docx ya omitido sin hueco
   downloads.length=0;
   await c.autoLinkFromMedia();
-  assert.equal(downloads.length,0,'no debe redescargar el docx ambiguo en bucle');
+  assert.equal(downloads.length,0,'no debe redescargar docx omitidos en bucle');
 });
