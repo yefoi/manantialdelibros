@@ -4,10 +4,12 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { PublicClientApplication } = require('@azure/msal-node');
 const { OAuth2Client } = require('google-auth-library');
+const ExcelJS = require('exceljs');
 const { HEADERS, FIELDS, SHEET_FIELDS, EXTRA_FIELDS, detectSchema, norm, rowsToBooks, bookToRow, assertUnchanged, atomic, readJson, error } = require('./modelo.cjs');
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MS_SCOPES = ['https://graph.microsoft.com/Files.ReadWrite', 'offline_access'];
 const GOOGLE_SCOPES = ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive'];
 const enc = encodeURIComponent;
@@ -128,6 +130,9 @@ class Google {
     this.client = deps.client || googleClient(env, dataDir); this.fetcher = deps.fetcher || fetch;
     this.sheet = env.GOOGLE_SHEET_NAME || 'Catalogo'; this.root = SHEETS + '/' + enc(env.GOOGLE_SHEET_ID);
     this.simpleSheet = undefined;
+    this.excelInDrive = false;
+    this._excelTag = '';
+    this._excelRows = null;
   }
   async token() { try { const r = await this.client.getAccessToken(); if (!r.token) throw new Error(); return r.token; } catch { throw error('Conecta Google con npm run conectar:google o renueva el acceso.', 503); } }
   async call(url, options) {
@@ -146,11 +151,76 @@ class Google {
     this.sheet = chosen;
     return chosen;
   }
+  extractCell(v) {
+    if (v instanceof Date) return v.toISOString().slice(0, 10);
+    if (v && typeof v === 'object') return this.extractCell(v.result ?? v.text ?? (v.richText || []).map(x => x.text).join(''));
+    return v == null ? '' : String(v);
+  }
+  async loadExcelWorkbook() {
+    const buf = await this.call(DRIVE + '/files/' + enc(this.env.GOOGLE_SHEET_ID) + '?alt=media', { raw: true });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+    const wanted = norm(this.sheet);
+    const ws = wb.worksheets.find(w => norm(w.name) === wanted) ||
+      wb.worksheets.find(w => ['biblioteca', 'catalogo'].includes(norm(w.name))) ||
+      wb.worksheets[0];
+    if (!ws) throw error('El archivo Excel en Drive no tiene ninguna hoja.', 400);
+    this.sheet = ws.name;
+    const rows = [];
+    ws.eachRow({ includeEmpty: true }, (r, i) => {
+      rows[i - 1] = HEADERS.map((_, n) => this.extractCell(r.getCell(n + 1).value));
+    });
+    const schema = detectSchema(rows[0]);
+    if (schema === 'excel') this.simpleSheet = true;
+    else if (schema === 'full') this.simpleSheet = false;
+    else rowsToBooks(rows, 'auto');
+    return { wb, ws, rows };
+  }
+  async saveExcelWorkbook(wb) {
+    const outBuf = Buffer.from(await wb.xlsx.writeBuffer());
+    const updated = await this.call('https://www.googleapis.com/upload/drive/v3/files/' + enc(this.env.GOOGLE_SHEET_ID) + '?uploadType=media&fields=id,md5Checksum,modifiedTime', {
+      method: 'PATCH',
+      body: outBuf,
+      headers: { 'Content-Type': XLSX_MIME }
+    });
+    this._excelTag = updated.md5Checksum || updated.modifiedTime || '';
+    this._excelRows = null;
+  }
+  async readExcelInDrive() {
+    let tag = '';
+    try {
+      const meta = await this.call(DRIVE + '/files/' + enc(this.env.GOOGLE_SHEET_ID) + '?fields=id,md5Checksum,modifiedTime');
+      tag = meta.md5Checksum || meta.modifiedTime || '';
+      if (tag && tag === this._excelTag && this._excelRows) return this._excelRows;
+    } catch { /* fall through to direct download */ }
+    const { wb, ws, rows } = await this.loadExcelWorkbook();
+    if (!this.simpleSheet) {
+      const missing = assignMissingIds(rows);
+      if (missing.length) {
+        for (const item of missing) {
+          const r = ws.getRow(item.row);
+          r.getCell(12).value = item.id;
+          r.commit();
+        }
+        await this.saveExcelWorkbook(wb);
+      }
+    } else {
+      rowsToBooks(rows, 'auto');
+    }
+    this._excelTag = tag;
+    this._excelRows = rows;
+    return rows;
+  }
   async rows() {
+    if (this.excelInDrive) return this.readExcelInDrive();
     let r;
     try {
       r = await this.call(this.root + '/values/' + enc(this.range('A:S')) + '?valueRenderOption=FORMATTED_VALUE');
     } catch (e) {
+      if (/must not be an Office file|operation is not supported for this document|Guardar como hoja de cálculo de Google/i.test(e.message || '')) {
+        this.excelInDrive = true;
+        return this.readExcelInDrive();
+      }
       if (!/Unable to parse range/i.test(e.message || '')) throw e;
       await this.resolveSheet();
       r = await this.call(this.root + '/values/' + enc(this.range('A:S')) + '?valueRenderOption=FORMATTED_VALUE');
@@ -174,6 +244,27 @@ class Google {
   async listBooks() { return rowsToBooks(await this.rows(), 'auto'); }
   async patch(id, patch, before) {
     if (this.simpleSheet === undefined) await this.rows();
+    if (this.excelInDrive) {
+      const sheetPatch = {};
+      for (const k of Object.keys(patch)) if (!this.simpleSheet || SHEET_FIELDS.includes(k)) sheetPatch[k] = patch[k];
+      if (this.simpleSheet && !Object.keys(sheetPatch).length) return { ...before, ...patch };
+      const { wb, ws, rows } = await this.loadExcelWorkbook();
+      const current = rowsToBooks(rows, 'auto').find(x => x.id === id);
+      if (!current) throw error('El libro ya no está en la hoja. Actualiza el catálogo.', 409);
+      assertUnchanged(current, before, sheetPatch);
+      const merged = { ...current };
+      if (this.simpleSheet) for (const k of EXTRA_FIELDS) merged[k] = before[k];
+      Object.assign(merged, patch);
+      const values = bookToRow(merged);
+      const limit = this.simpleSheet ? 11 : FIELDS.length;
+      const columns = Object.keys(sheetPatch).map(f => FIELDS.indexOf(f)).filter(i => i >= 0 && i < limit);
+      if (Object.hasOwn(sheetPatch, 'titulo')) columns.push(0);
+      const row = ws.getRow(current.fila);
+      for (const i of [...new Set(columns)]) row.getCell(i + 1).value = values[i];
+      row.commit();
+      await this.saveExcelWorkbook(wb);
+      return merged;
+    }
     if (this.simpleSheet) {
       const sheetPatch = {};
       for (const k of Object.keys(patch)) if (SHEET_FIELDS.includes(k)) sheetPatch[k] = patch[k];
@@ -203,6 +294,23 @@ class Google {
   }
   async add(book) {
     if (this.simpleSheet === undefined) await this.rows();
+    if (this.excelInDrive) {
+      const { wb, ws, rows } = await this.loadExcelWorkbook();
+      if (!this.simpleSheet && rowsToBooks(rows, 'auto').some(b => b.id === book.id)) return book;
+      let lastDataRow = 1;
+      for (let i = 1; i < rows.length; i++) {
+        if (Array.isArray(rows[i]) && rows[i].some(v => String(v ?? '').trim() !== '')) lastDataRow = i + 1;
+      }
+      const nextRowNum = lastDataRow + 1;
+      const vals = this.simpleSheet ? bookToRow(book).slice(0, 11) : bookToRow(book);
+      const row = ws.getRow(nextRowNum);
+      vals.forEach((v, idx) => { row.getCell(idx + 1).value = v; });
+      row.commit();
+      await this.saveExcelWorkbook(wb);
+      book.fila = nextRowNum;
+      if (this.simpleSheet) book.id = 'r' + nextRowNum;
+      return book;
+    }
     if (this.simpleSheet) {
       const res = await this.call(this.root + '/values/' + enc(this.range('A:K')) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: { values: [bookToRow(book).slice(0, 11)] } });
       const m = /!\$?[A-Z]+\$?(\d+)(?::|$)/.exec(res?.updates?.updatedRange || '');

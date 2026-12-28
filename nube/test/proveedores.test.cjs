@@ -69,9 +69,39 @@ test('Google usa subcarpeta _papelera como respaldo en carpetas compartidas de o
   assert.equal(restored.id,'id-ajena');
   assert.ok(calls.some(c=>c.o.method==='PATCH'&&c.url.includes('addParents=carpeta-compartida')&&c.url.includes('removeParents=id-subpapelera')));
 });
-test('Google muestra un mensaje claro si el enlace apunta a un Excel .xlsx sin convertir a Google Sheets',async()=>{
-  const provider=new Google({GOOGLE_SHEET_ID:'xlsx-file',GOOGLE_FOLDER_ID:'f'},'.',{client:{getAccessToken:async()=>({token:'test-token'})},fetcher:async()=>new Response(JSON.stringify({error:{message:'This operation is not supported for this document. The document must not be an Office file.'}}),{status:400,headers:{'Content-Type':'application/json'}})});
-  await assert.rejects(provider.listBooks(),e=>e.status===400&&/Guardar como hoja de cálculo de Google/.test(e.message));
+test('Google lee, edita y añade filas directamente en un archivo Excel .xlsx alojado en Drive',async()=>{
+  const ExcelJS=require('exceljs');
+  const wb=new ExcelJS.Workbook();
+  const ws=wb.addWorksheet('Biblioteca');
+  ws.addRow(['ARTICULO','TITULO','AUTOR','EDITORIAL','SIGNATURA','ESTANTERIA','BALDA','ESTADO','F. ENTRADA','F.SALIDA','Observaciones']);
+  ws.addRow(['La','Colmena','Camilo José Cela','Noguer','Novela','1','2','Disponible','2026-10-01','','']);
+  let xlsxBuf=Buffer.from(await wb.xlsx.writeBuffer());
+  let rev=1;
+  const provider=new Google({GOOGLE_SHEET_ID:'xlsx-file',GOOGLE_FOLDER_ID:'f'},'.',{
+    client:{getAccessToken:async()=>({token:'test-token'})},
+    fetcher:async(url,o)=>{
+      if(url.startsWith('https://sheets.googleapis.com/'))return new Response(JSON.stringify({error:{message:'This operation is not supported for this document. The document must not be an Office file.'}}),{status:400,headers:{'Content-Type':'application/json'}});
+      if(o.method==='PATCH'&&url.includes('uploadType=media')){xlsxBuf=Buffer.from(o.body);rev++;return response({id:'xlsx-file',md5Checksum:'v'+rev});}
+      if(url.includes('fields=id,md5Checksum'))return response({id:'xlsx-file',md5Checksum:'v'+rev});
+      if(url.includes('alt=media'))return new Response(xlsxBuf,{status:200});
+      return response({});
+    }
+  });
+  const books=await provider.listBooks();
+  assert.equal(provider.excelInDrive,true);
+  assert.equal(provider.simpleSheet,true);
+  assert.equal(provider.sheet,'Biblioteca');
+  assert.equal(books.length,1);
+  assert.equal(books[0].id,'r2');
+  assert.equal(books[0].titulo,'La Colmena');
+  await provider.patch('r2',{estado:'Prestado'},books[0]);
+  const added=await provider.add({...cleanBook({titulo:'El Quijote',autor:'Cervantes',estado:'Disponible'}),id:'tmp'});
+  assert.equal(added.id,'r3');
+  assert.equal(added.fila,3);
+  const books2=await provider.listBooks();
+  assert.equal(books2.length,2);
+  assert.equal(books2[0].estado,'Prestado');
+  assert.equal(books2[1].titulo,'El Quijote');
 });
 test('Google detecta pestaña Biblioteca y trabaja nativamente con hojas Excel de 11 columnas A:K sin tocar L:S',async()=>{
   const sheetRows=[
