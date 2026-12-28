@@ -73,3 +73,52 @@ test('Google muestra un mensaje claro si el enlace apunta a un Excel .xlsx sin c
   const provider=new Google({GOOGLE_SHEET_ID:'xlsx-file',GOOGLE_FOLDER_ID:'f'},'.',{client:{getAccessToken:async()=>({token:'test-token'})},fetcher:async()=>new Response(JSON.stringify({error:{message:'This operation is not supported for this document. The document must not be an Office file.'}}),{status:400,headers:{'Content-Type':'application/json'}})});
   await assert.rejects(provider.listBooks(),e=>e.status===400&&/Guardar como hoja de cálculo de Google/.test(e.message));
 });
+test('Google detecta pestaña Biblioteca y trabaja nativamente con hojas Excel de 11 columnas A:K sin tocar L:S',async()=>{
+  const sheetRows=[
+    ['ARTICULO','TITULO','AUTOR','EDITORIAL','SIGNATURA','ESTANTERIA','BALDA','ESTADO','F. ENTRADA','F.SALIDA','Observaciones'],
+    ['La ','Colmena','Camilo José Cela','Noguer','','','','Disponible','2026-10-01','','']
+  ];
+  const calls=[];
+  const provider=new Google({GOOGLE_SHEET_ID:'s',GOOGLE_FOLDER_ID:'f'},'.',{
+    client:{getAccessToken:async()=>({token:'test-token'})},
+    fetcher:async(url,o)=>{
+      calls.push({url,o});
+      if(url.includes("Catalogo'!A%3AS"))return new Response(JSON.stringify({error:{message:"Unable to parse range: 'Catalogo'!A:S"}}),{status:400,headers:{'Content-Type':'application/json'}});
+      if(url.includes('fields=sheets.properties.title'))return response({sheets:[{properties:{title:'Biblioteca'}}]});
+      if(o.method==='POST'&&url.includes(':append')){
+        const row=JSON.parse(o.body).values[0];
+        sheetRows.push(row);
+        return response({updates:{updatedRange:"'Biblioteca'!A"+sheetRows.length+":K"+sheetRows.length}});
+      }
+      if(o.method==='POST'&&url.includes('batchUpdate'))return response({});
+      return response({values:sheetRows});
+    }
+  });
+  const books=await provider.listBooks();
+  assert.equal(provider.sheet,'Biblioteca');
+  assert.equal(provider.simpleSheet,true);
+  assert.equal(books.length,1);
+  assert.equal(books[0].id,'r2');
+  assert.equal(books[0].titulo,'La Colmena');
+  // Patch de campos solo locales (portadas/sinopsis) NO debe escribir ni leer Google Sheets
+  calls.length=0;
+  const withCover=await provider.patch('r2',{portadas:['colmena, la 01.jpg'],sinopsis:'Texto'},books[0]);
+  assert.equal(calls.length,0);
+  assert.deepEqual(withCover.portadas,['colmena, la 01.jpg']);
+  // Patch de campo A:K escribe solo en A:K y conserva portadas/sinopsis locales
+  const updated=await provider.patch('r2',{estado:'Prestado'},withCover);
+  const write=calls.find(c=>c.o.method==='POST');
+  const body=JSON.parse(write.o.body);
+  assert.equal(body.data.length,1);
+  assert.equal(body.data[0].range,"'Biblioteca'!H2");
+  assert.equal(body.data[0].values[0][0],'Prestado');
+  assert.deepEqual(updated.portadas,['colmena, la 01.jpg']);
+  assert.equal(updated.sinopsis,'Texto');
+  // Alta escribe solo 11 columnas A:K y devuelve id r3
+  const added=await provider.add({...cleanBook({titulo:'El Quijote',autor:'Cervantes',estado:'Disponible',portadas:['quijote, el 01.jpg']}),id:'tmp'});
+  assert.equal(added.id,'r3');
+  assert.equal(added.fila,3);
+  assert.equal(sheetRows[2].length,11);
+  assert.equal(sheetRows[2][0],'El');
+  assert.equal(sheetRows[2][1],'Quijote');
+});

@@ -213,3 +213,44 @@ test('Subida por lotes crea libro en web y hoja al subir portada, contraportada 
   assert.deepEqual(sheetBooks[1].contraportadas,['noche oscura, la 02.jpg']);
   assert.equal(sheetBooks[1].infoArchivo,'noche oscura, la 03.docx');
 });
+test('En modo hoja Excel A:K conserva portadas y sinopsis locales entre sincronizaciones, desplazamientos de filas y altas desde 03.docx',async t=>{
+  let rows=[
+    {...cleanBook({titulo:'La Colmena',autor:'Camilo José Cela',editorial:'Noguer',estado:'Disponible'}),id:'r2',fila:2}
+  ];
+  const docNuevo=await buildDocx({titulo:'¡Escapa, Cris!',autor:'Autora',paginas:'180',editorial:'SM',sinopsis:'Sinopsis local.'});
+  const media=[
+    {id:'m1',name:'colmena, la 01.jpg',size:50,tag:'t1'},
+    {id:'m2',name:'¡escapa, Cris! 01.jpg',size:50,tag:'t2'},
+    {id:'m3',name:'¡escapa, Cris! 02.jpg',size:50,tag:'t3'},
+    {id:'m4',name:'¡escapa,Cris! 03.docx',size:docNuevo.length,tag:'t4'}
+  ];
+  const provider={
+    name:'Google Sheets + Drive',
+    simpleSheet:true,
+    listMedia:async()=>media,
+    listBooks:async()=>rows.map((r,i)=>({...cleanBook({titulo:r.titulo,autor:r.autor,editorial:r.editorial,estado:r.estado}),id:'r'+(i+2),fila:i+2})),
+    download:async f=>f.name==='¡escapa,Cris! 03.docx'?docNuevo:Buffer.from('img'),
+    patch:async(id,patch,before)=>({...before,...patch}),
+    add:async b=>{rows.push({...b});b.fila=rows.length+1;b.id='r'+b.fila;return b;}
+  };
+  const c=fixture(t,provider);
+  await c.sync();
+  assert.equal(rows.length,2,'debe añadir ¡Escapa, Cris! a la hoja A:K');
+  assert.equal(c.state.libros.length,2);
+  const colmena=c.get('r2');
+  assert.deepEqual(colmena.portadas,['colmena, la 01.jpg']);
+  const escapa=c.get('r3');
+  assert.equal(escapa.titulo,'¡Escapa, Cris!');
+  assert.equal(escapa.sinopsis,'Sinopsis local.');
+  assert.deepEqual(escapa.portadas,['¡escapa, Cris! 01.jpg']);
+  // Al insertar una fila arriba en el Excel (las filas se desplazan +1), conserva portadas y sinopsis de cada libro
+  rows=[
+    {...cleanBook({titulo:'Nuevo arriba',autor:'Otro',editorial:'Ed',estado:'Disponible'}),id:'r2',fila:2},
+    ...rows
+  ];
+  await c.sync();
+  assert.equal(c.state.libros.length,3);
+  assert.deepEqual(c.get('r3').portadas,['colmena, la 01.jpg']);
+  assert.equal(c.get('r4').sinopsis,'Sinopsis local.');
+  assert.deepEqual(c.get('r4').portadas,['¡escapa, Cris! 01.jpg']);
+});

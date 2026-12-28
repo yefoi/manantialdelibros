@@ -302,6 +302,10 @@ function createApp(env = process.env, deps = {}) {
           }
           const nextProvider = makeProvider(candidateEnv, dataDir);
           const result = await catalog.switchProvider(nextProvider, sourceKey(candidateEnv));
+          if (providerKey === 'google' && nextProvider.sheet) {
+            candidateEnv.GOOGLE_SHEET_NAME = nextProvider.sheet;
+            saved.sheetName = nextProvider.sheet;
+          }
           Object.assign(effectiveEnv, candidateEnv);
           atomic(origenFile, saved);
           return send(res, 200, { ok: true, ...result, origen: { ...currentOrigen(), editable: true } });

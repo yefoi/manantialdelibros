@@ -7,6 +7,8 @@ const JSZip = require('jszip');
 
 const HEADERS = ['ARTICULO', 'TITULO', 'AUTOR', 'EDITORIAL', 'SIGNATURA', 'ESTANTERIA', 'BALDA', 'ESTADO', 'F_ENTRADA', 'F_SALIDA', 'OBSERVACIONES', 'ID_WEB', 'PAGINAS', 'SINOPSIS', 'GENERO', 'FECHA_PUBLICACION', 'PORTADAS', 'CONTRAPORTADAS', 'INFO_ARCHIVO'];
 const FIELDS = ['articulo', 'titulo', 'autor', 'editorial', 'signatura', 'estanteria', 'balda', 'estado', 'fechaEntrada', 'fechaSalida', 'observaciones', 'id', 'paginas', 'sinopsis', 'genero', 'fechaPublicacion', 'portadas', 'contraportadas', 'infoArchivo'];
+const SHEET_FIELDS = FIELDS.slice(0, 11);
+const EXTRA_FIELDS = FIELDS.slice(12);
 const ESTADOS = ['', 'Disponible', 'Prestado', 'Donado'];
 const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const keyTitle = s => norm(s).replace(/^(el|la|los|las|un|una|unos|unas) /, '').replace(/ (el|la|los|las|un|una|unos|unas)$/, '');
@@ -37,6 +39,12 @@ function cleanBook(input, { partial = false } = {}) {
   if (out.infoArchivo && !safeName(out.infoArchivo)) throw error('Nombre de documento no válido.');
   return out;
 }
+function detectSchema(headerRow) {
+  if (!Array.isArray(headerRow) || !headerRow.length) return null;
+  if (HEADERS.every((h, i) => norm(headerRow[i]) === norm(h))) return 'full';
+  if (HEADERS.slice(0, 11).every((h, i) => norm(headerRow[i]) === norm(h))) return 'excel';
+  return null;
+}
 function rowToBook(row, rowNumber) {
   const data = Object.fromEntries(FIELDS.map((f, i) => [f, row[i] ?? '']));
   data.titulo = text(data.titulo);
@@ -48,8 +56,16 @@ function rowToBook(row, rowNumber) {
   return { ...libro, id: text(data.id), fila: rowNumber };
 }
 function rowsToBooks(rows, requireIds = true) {
-  if (!Array.isArray(rows) || !rows.length) throw error('La hoja no tiene cabecera. Usa la plantilla de la nube.');
-  if (requireIds && HEADERS.some((h, i) => norm(rows[0][i]) !== norm(h))) throw error('La hoja debe usar las 19 columnas de la plantilla de la nube (A:S), con ID_WEB en L. Ejecuta npm run nube:preparar.');
+  if (!Array.isArray(rows) || !rows.length) throw error('La hoja no tiene cabecera.');
+  if (requireIds === 'auto') {
+    const schema = detectSchema(rows[0]);
+    if (!schema) throw error('La hoja debe tener las columnas A:K del Excel (ARTICULO, TITULO, AUTOR, EDITORIAL, SIGNATURA, ESTANTERIA, BALDA, ESTADO, F. ENTRADA, F. SALIDA, OBSERVACIONES) o las 19 columnas A:S.');
+    if (schema === 'excel') {
+      return rows.slice(1).map((r, i) => rowToBook(Array.isArray(r) ? r.slice(0, 11) : [], i + 2)).filter(Boolean).map(b => ({ ...b, id: 'r' + b.fila }));
+    }
+  } else if (requireIds && HEADERS.some((h, i) => norm(rows[0][i]) !== norm(h))) {
+    throw error('La hoja debe usar las 19 columnas de la plantilla de la nube (A:S), con ID_WEB en L. Ejecuta npm run nube:preparar.');
+  }
   const seen = new Set();
   return rows.slice(1).map((r, i) => rowToBook(r, i + 2)).filter(Boolean).map(b => {
     if (!b.id && !requireIds) b.id = crypto.randomUUID();
@@ -201,4 +217,4 @@ function docBaseName(book) {
   if (!t) return cleanFile(book.id || 'libro');
   return articulo ? cleanFile(t + ', ' + articulo.toLowerCase()) : t;
 }
-module.exports = { HEADERS, FIELDS, ESTADOS, norm, keyTitle, error, safeName, cleanBook, rowsToBooks, splitTitle, bookToRow, revision, readExcel, writeExcel, readJson, atomic, assertUnchanged, docxFields, buildDocx, docBaseName, titleFromFileBase };
+module.exports = { HEADERS, FIELDS, SHEET_FIELDS, EXTRA_FIELDS, ESTADOS, norm, keyTitle, error, safeName, cleanBook, detectSchema, rowsToBooks, splitTitle, bookToRow, revision, readExcel, writeExcel, readJson, atomic, assertUnchanged, docxFields, buildDocx, docBaseName, titleFromFileBase };

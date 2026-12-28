@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { error, cleanBook, revision, readJson, atomic, assertUnchanged, readExcel, safeName, keyTitle, docxFields, buildDocx, docBaseName, titleFromFileBase } = require('./modelo.cjs');
+const { error, cleanBook, revision, readJson, atomic, assertUnchanged, readExcel, safeName, norm, keyTitle, docxFields, buildDocx, docBaseName, titleFromFileBase, EXTRA_FIELDS } = require('./modelo.cjs');
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const DOCX_FIELDS = ['titulo', 'autor', 'editorial', 'paginas', 'genero', 'fechaPublicacion', 'sinopsis'];
 const DOCX_EXTRA = ['paginas', 'genero', 'fechaPublicacion', 'sinopsis'];
@@ -52,12 +52,49 @@ class Catalogo {
     this.state.historial.unshift({ id: crypto.randomUUID(), fecha: new Date().toISOString(), accion: action, usuario: String(usuario || ''), titulo: (after || before)?.titulo, libroId: (after || before)?.id, antes: before, despues: after });
     this.state.historial = this.state.historial.slice(0, 1500);
   }
+  hasExtras(b) {
+    return EXTRA_FIELDS.some(k => Array.isArray(b[k]) ? b[k].length > 0 : Boolean(b[k]));
+  }
+  mergeLocalExtras(prevBooks, nextBooks) {
+    if (!this.provider.simpleSheet || !prevBooks?.length) return;
+    const byId = new Map();
+    const bySig = new Map();
+    const sigOf = b => keyTitle(b.titulo) + '|' + norm(b.autor) + '|' + norm(b.editorial);
+    for (const p of prevBooks) {
+      if (!this.hasExtras(p)) continue;
+      byId.set(p.id, p);
+      const s = sigOf(p);
+      if (!bySig.has(s)) bySig.set(s, []);
+      bySig.get(s).push(p);
+    }
+    const matchedPrev = new Set();
+    const pendingNext = [];
+    for (const b of nextBooks) {
+      const same = byId.get(b.id);
+      if (same && keyTitle(same.titulo) === keyTitle(b.titulo)) {
+        for (const k of EXTRA_FIELDS) b[k] = Array.isArray(same[k]) ? [...same[k]] : same[k];
+        matchedPrev.add(same);
+      } else {
+        pendingNext.push(b);
+      }
+    }
+    for (const b of pendingNext) {
+      const candidates = (bySig.get(sigOf(b)) || []).filter(p => !matchedPrev.has(p));
+      if (candidates.length === 1) {
+        const prev = candidates[0];
+        for (const k of EXTRA_FIELDS) b[k] = Array.isArray(prev[k]) ? [...prev[k]] : prev[k];
+        matchedPrev.add(prev);
+        if (this.state.metaLibros[prev.id] && !this.state.metaLibros[b.id]) this.state.metaLibros[b.id] = this.state.metaLibros[prev.id];
+      }
+    }
+  }
   async refresh() {
     this.busy = true;
     try {
       // Validate all external data before replacing the last working snapshot.
       const prevBooks = this.state.libros;
       const books = this.provider.listBooks ? await this.provider.listBooks() : this.state.libros;
+      if (this.provider.listBooks && this.provider.simpleSheet) this.mergeLocalExtras(prevBooks, books);
       const files = await this.provider.listMedia();
       const changed = JSON.stringify(this.state.libros) !== JSON.stringify(books) || JSON.stringify(this.files) !== JSON.stringify(files);
       if (this.provider.listBooks && prevBooks.length && JSON.stringify(prevBooks) !== JSON.stringify(books)) {
@@ -172,7 +209,7 @@ class Catalogo {
       const titulo = titleFromDoc || titleFromFileBase(g.baseName);
       if (!titulo || byKey.has(keyTitle(titulo))) continue;
       const hoy = new Date().toISOString().slice(0, 10);
-      const book = {
+      let book = {
         ...cleanBook({
           titulo,
           autor: fields.autor || '',
@@ -191,7 +228,7 @@ class Catalogo {
         fila: 0
       };
       try {
-        if (this.provider.add) await this.provider.add(book);
+        if (this.provider.add) book = (await this.provider.add(book)) || book;
         this.state.libros.push(book);
         const now = new Date().toISOString();
         this.state.metaLibros[book.id] = { origen: 'hoja', creadoPor: '', creadoEn: now, modificadoPor: '', modificadoEn: '' };
@@ -210,10 +247,15 @@ class Catalogo {
     return this.serial(async () => {
       this.busy = true;
       try {
-        if (this.provider.listBooks) this.state.libros = await this.provider.listBooks();
+        const prevBooks = this.state.libros;
+        if (this.provider.listBooks) {
+          const nextBooks = await this.provider.listBooks();
+          if (this.provider.simpleSheet) this.mergeLocalExtras(prevBooks, nextBooks);
+          this.state.libros = nextBooks;
+        }
         this.files = (await this.provider.listMedia()).filter(f => safeName(f.name));
         let total = 0, created = 0, pending = 0;
-        for (let round = 0; round < 40; round++) {
+        for (let round = 0; round < 120; round++) {
           const res = await this.autoLinkFromMedia({ maxBatch: 50 });
           total += res.emparejados;
           created += res.creados || 0;
@@ -337,14 +379,14 @@ class Catalogo {
   patch(id, changes, expected, usuario = '') { return this.serial(() => this.patchInside(id, changes, expected, 'ficha', usuario)); }
   add(changes, usuario = '') {
     return this.serial(async () => {
-      const book = { ...cleanBook({ estado: 'Disponible', fechaEntrada: new Date().toISOString().slice(0, 10), ...changes }), id: crypto.randomUUID(), fila: 0 };
+      let book = { ...cleanBook({ estado: 'Disponible', fechaEntrada: new Date().toISOString().slice(0, 10), ...changes }), id: crypto.randomUUID(), fila: 0 };
       if (!book.infoArchivo && DOCX_EXTRA.some(k => Boolean(book[k]))) {
         try {
           const synced = await this.syncDocx(book, { createIfMissing: true });
           if (synced?.archivo) book.infoArchivo = synced.archivo;
         } catch { /* non-fatal */ }
       }
-      if (this.provider.add) await this.provider.add(book);
+      if (this.provider.add) book = (await this.provider.add(book)) || book;
       const now = new Date().toISOString();
       const meta = { origen: 'web', creadoPor: String(usuario || ''), creadoEn: now, modificadoPor: String(usuario || ''), modificadoEn: now };
       this.state.metaLibros[book.id] = meta;
@@ -479,7 +521,7 @@ class Catalogo {
             const dupTitle = !titulo || existingKeys.has(keyTitle(titulo));
             if (!dupDoc && !dupTitle) {
               const hoy = new Date().toISOString().slice(0, 10);
-              const book = {
+              let book = {
                 ...cleanBook({
                   titulo,
                   autor: fields.autor || '',
@@ -497,7 +539,7 @@ class Catalogo {
                 id: crypto.randomUUID(),
                 fila: 0
               };
-              if (this.provider.add) await this.provider.add(book);
+              if (this.provider.add) book = (await this.provider.add(book)) || book;
               const now = new Date().toISOString();
               const meta = { origen: 'web', creadoPor: String(usuario || ''), creadoEn: now, modificadoPor: String(usuario || ''), modificadoEn: now };
               this.state.metaLibros[book.id] = meta;

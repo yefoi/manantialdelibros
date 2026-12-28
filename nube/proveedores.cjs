@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { PublicClientApplication } = require('@azure/msal-node');
 const { OAuth2Client } = require('google-auth-library');
-const { HEADERS, FIELDS, rowsToBooks, bookToRow, assertUnchanged, atomic, readJson, error } = require('./modelo.cjs');
+const { HEADERS, FIELDS, SHEET_FIELDS, EXTRA_FIELDS, detectSchema, norm, rowsToBooks, bookToRow, assertUnchanged, atomic, readJson, error } = require('./modelo.cjs');
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
@@ -127,6 +127,7 @@ class Google {
     required(env, ['GOOGLE_SHEET_ID', 'GOOGLE_FOLDER_ID']); this.env = env; this.name = 'Google Sheets + Drive';
     this.client = deps.client || googleClient(env, dataDir); this.fetcher = deps.fetcher || fetch;
     this.sheet = env.GOOGLE_SHEET_NAME || 'Catalogo'; this.root = SHEETS + '/' + enc(env.GOOGLE_SHEET_ID);
+    this.simpleSheet = undefined;
   }
   async token() { try { const r = await this.client.getAccessToken(); if (!r.token) throw new Error(); return r.token; } catch { throw error('Conecta Google con npm run conectar:google o renueva el acceso.', 503); } }
   async call(url, options) {
@@ -134,15 +135,63 @@ class Google {
     return request(url, { ...options, token: await this.token(), fetcher: this.fetcher });
   }
   range(range) { return "'" + this.sheet.replace(/'/g, "''") + "'!" + range; }
+  async resolveSheet() {
+    const meta = await this.call(this.root + '?fields=sheets.properties.title');
+    const titles = (meta.sheets || []).map(s => s.properties?.title).filter(Boolean);
+    if (!titles.length) throw error('La hoja de Google Sheets no tiene ninguna pestaña.', 400);
+    const wanted = norm(this.sheet);
+    const chosen = titles.find(t => norm(t) === wanted) ||
+      titles.find(t => ['biblioteca', 'catalogo'].includes(norm(t))) ||
+      titles[0];
+    this.sheet = chosen;
+    return chosen;
+  }
   async rows() {
-    const r = await this.call(this.root + '/values/' + enc(this.range('A:S')) + '?valueRenderOption=FORMATTED_VALUE'); const rows = r.values || [];
-    const missing = assignMissingIds(rows);
-    if (missing.length) await this.call(this.root + '/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'RAW', data: missing.map(item => ({ range: this.range('L' + item.row), values: [[item.id]] })) } });
+    let r;
+    try {
+      r = await this.call(this.root + '/values/' + enc(this.range('A:S')) + '?valueRenderOption=FORMATTED_VALUE');
+    } catch (e) {
+      if (!/Unable to parse range/i.test(e.message || '')) throw e;
+      await this.resolveSheet();
+      r = await this.call(this.root + '/values/' + enc(this.range('A:S')) + '?valueRenderOption=FORMATTED_VALUE');
+    }
+    const rows = r.values || [];
+    const schema = detectSchema(rows[0]);
+    if (schema === 'excel') {
+      this.simpleSheet = true;
+      rowsToBooks(rows, 'auto');
+      return rows;
+    }
+    if (schema === 'full') {
+      this.simpleSheet = false;
+      const missing = assignMissingIds(rows);
+      if (missing.length) await this.call(this.root + '/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'RAW', data: missing.map(item => ({ range: this.range('L' + item.row), values: [[item.id]] })) } });
+      return rows;
+    }
+    rowsToBooks(rows, 'auto');
     return rows;
   }
-  async listBooks() { return rowsToBooks(await this.rows()); }
+  async listBooks() { return rowsToBooks(await this.rows(), 'auto'); }
   async patch(id, patch, before) {
-    const current = rowsToBooks(await this.rows()).find(x => x.id === id);
+    if (this.simpleSheet === undefined) await this.rows();
+    if (this.simpleSheet) {
+      const sheetPatch = {};
+      for (const k of Object.keys(patch)) if (SHEET_FIELDS.includes(k)) sheetPatch[k] = patch[k];
+      if (!Object.keys(sheetPatch).length) return { ...before, ...patch };
+      const current = rowsToBooks(await this.rows(), 'auto').find(x => x.id === id);
+      if (!current) throw error('El libro ya no está en la hoja. Actualiza el catálogo.', 409);
+      assertUnchanged(current, before, sheetPatch);
+      const merged = { ...current };
+      for (const k of EXTRA_FIELDS) merged[k] = before[k];
+      Object.assign(merged, patch);
+      const values = bookToRow(merged);
+      const columns = Object.keys(sheetPatch).map(f => FIELDS.indexOf(f)).filter(i => i >= 0 && i < 11);
+      if (Object.hasOwn(sheetPatch, 'titulo')) columns.push(0);
+      const data = [...new Set(columns)].map(i => ({ range: this.range(String.fromCharCode(65 + i) + current.fila), values: [[values[i]]] }));
+      if (data.length) await this.call(this.root + '/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'RAW', data } });
+      return merged;
+    }
+    const current = rowsToBooks(await this.rows(), 'auto').find(x => x.id === id);
     if (!current) throw error('El libro ya no está en la hoja. Actualiza el catálogo.', 409);
     assertUnchanged(current, before, patch);
     const values = bookToRow({ ...current, ...patch });
@@ -153,6 +202,20 @@ class Google {
     return { ...current, ...patch };
   }
   async add(book) {
+    if (this.simpleSheet === undefined) await this.rows();
+    if (this.simpleSheet) {
+      const res = await this.call(this.root + '/values/' + enc(this.range('A:K')) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: { values: [bookToRow(book).slice(0, 11)] } });
+      const m = /!\$?[A-Z]+\$?(\d+)(?::|$)/.exec(res?.updates?.updatedRange || '');
+      if (m) {
+        book.fila = Number(m[1]);
+        book.id = 'r' + book.fila;
+      } else {
+        const rows = await this.rows();
+        book.fila = rows.length;
+        book.id = 'r' + book.fila;
+      }
+      return book;
+    }
     if ((await this.listBooks()).some(b => b.id === book.id)) return book;
     await this.call(this.root + '/values/' + enc(this.range('A:S')) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: { values: [bookToRow(book)] } });
     return book;
