@@ -212,3 +212,35 @@ test('POST /api/archivos con portada, contraportada y 03.docx crea el libro como
   assert.deepEqual(list.libros[0].contraportadas,['¡escapa, Cris! 02.jpg']);
   assert.equal(list.libros[0].infoArchivo,'¡escapa,Cris! 03.docx');
 });
+test('DELETE /api/libros/:id solo permite al administrador, envia archivos a papelera y permite deshacer',async t=>{
+  const { root }=await setup(t);
+  const adminCookie=await login(root);
+  // Crear socio normal
+  const cr=await fetch(root+'/api/usuarios',{method:'POST',headers:{'Content-Type':'application/json',Cookie:adminCookie},body:JSON.stringify({usuario:'pedro',clave:'ClaveSocio1234',rol:'socio'})});
+  assert.equal(cr.status,201);
+  const socioLogin=await fetch(root+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usuario:'pedro',clave:'ClaveSocio1234'})});
+  const socioCookie=socioLogin.headers.get('set-cookie').split(';')[0];
+  // Crear libro de prueba con sinopsis (genera .docx)
+  const addRes=await fetch(root+'/api/libros',{method:'POST',headers:{'Content-Type':'application/json',Cookie:adminCookie},body:JSON.stringify({titulo:'Libro de prueba borrar',autor:'Autor',sinopsis:'Texto de prueba'})});
+  assert.equal(addRes.status,201);
+  const { libro }=await addRes.json();
+  // Socio normal NO puede eliminar
+  const delSocio=await fetch(root+'/api/libros/'+libro.id,{method:'DELETE',headers:{Cookie:socioCookie,'If-Match':libro._revision}});
+  assert.equal(delSocio.status,403);
+  // Administrador SI puede eliminar
+  const delAdmin=await fetch(root+'/api/libros/'+libro.id,{method:'DELETE',headers:{Cookie:adminCookie,'If-Match':libro._revision}});
+  assert.equal(delAdmin.status,200);
+  const afterDel=await(await fetch(root+'/api/libros')).json();
+  assert.equal(afterDel.libros.length,0);
+  // Historial registra la baja; socio normal no puede deshacerla, admin si la restaura
+  const hist=await(await fetch(root+'/api/historial',{headers:{Cookie:adminCookie}})).json();
+  const baja=hist.cambios.find(c=>c.accion==='baja');
+  assert.ok(baja);
+  const undoSocio=await fetch(root+'/api/historial/deshacer',{method:'POST',headers:{'Content-Type':'application/json',Cookie:socioCookie},body:JSON.stringify({id:baja.id})});
+  assert.equal(undoSocio.status,403);
+  const undoAdmin=await fetch(root+'/api/historial/deshacer',{method:'POST',headers:{'Content-Type':'application/json',Cookie:adminCookie},body:JSON.stringify({id:baja.id})});
+  assert.equal(undoAdmin.status,200);
+  const afterUndo=await(await fetch(root+'/api/libros')).json();
+  assert.equal(afterUndo.libros.length,1);
+  assert.equal(afterUndo.libros[0].titulo,'Libro de prueba borrar');
+});

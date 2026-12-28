@@ -314,7 +314,7 @@ function createApp(env = process.env, deps = {}) {
         if (method === 'GET' && route === '/api/diagnostico') return send(res, 200, catalog.diagnostico());
         if (method === 'GET' && route === '/api/salud') return send(res, 200, catalog.salud(startedAt));
         if (method === 'GET' && route === '/api/historial') return send(res, 200, { cambios: catalog.state.historial });
-        if (method === 'POST' && route === '/api/historial/deshacer') { const input = await json(req); return send(res, 200, { libro: await catalog.undo(input.id, actor) }); }
+        if (method === 'POST' && route === '/api/historial/deshacer') { const input = await json(req); return send(res, 200, { libro: await catalog.undo(input.id, actor, { isAdmin }) }); }
         if (method === 'GET' && route === '/api/exportar.xlsx') return send(res, 200, await writeExcel(catalog.state.libros), { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="manantial-nube.xlsx"' });
         if (method === 'GET' && route === '/api/copia.json') return send(res, 200, Buffer.from(JSON.stringify(catalog.state, null, 2)), { 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="catalogo-nube-copia.json"' });
         if (method === 'POST' && route === '/api/importar') { const form = await multipart(req); const file = form.get('archivo'); if (!file || typeof file.arrayBuffer !== 'function') throw error('Selecciona un Excel .xlsx.'); return send(res, 200, { total: await catalog.import(Buffer.from(await file.arrayBuffer()), actor) }); }
@@ -322,6 +322,10 @@ function createApp(env = process.env, deps = {}) {
         if (method === 'POST' && route === '/api/libros') return send(res, 201, { libro: await catalog.add(await json(req), actor) });
         const match = route.match(/^\/api\/libros\/([a-zA-Z0-9_-]{1,80})(\/media|\/asignar)?$/);
         if (match && method === 'PATCH' && !match[2]) return send(res, 200, { libro: await catalog.patch(match[1], await json(req), req.headers['if-match'], actor) });
+        if (match && method === 'DELETE' && !match[2]) {
+          if (!isAdmin) throw error('Solo el administrador puede eliminar libros.', 403);
+          return send(res, 200, { ok: true, ...(await catalog.removeBook(match[1], req.headers['if-match'], actor)) });
+        }
         if (match && method === 'POST' && match[2] === '/media') {
           const form = await multipart(req), file = form.get('archivo');
           if (!file?.name || typeof file.arrayBuffer !== 'function') throw error('Selecciona un archivo.');

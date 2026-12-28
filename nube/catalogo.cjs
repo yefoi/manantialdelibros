@@ -633,6 +633,39 @@ class Catalogo {
       this.state.libros.push(book); this.history('alta', null, book, usuario); this.save(); return { ...book, _revision: revision(book), _meta: meta };
     });
   }
+  removeBook(id, expected, usuario = '') {
+    return this.serial(async () => {
+      const before = this.get(id);
+      if (!expected) throw error('Falta la versión de la ficha. Recarga antes de eliminar.', 428);
+      if (revision(before) !== expected) throw error('Esta ficha ha cambiado. Recarga y revisa los datos antes de eliminar.', 409);
+      if (this.provider.remove) await this.provider.remove(id, before);
+      const oldMeta = this.state.metaLibros[before.id];
+      this.state.libros = this.state.libros.filter(b => b.id !== id);
+      if (this.provider.simpleSheet && before.fila > 0) {
+        const nextMeta = { ...this.state.metaLibros };
+        delete nextMeta[before.id];
+        for (const b of this.state.libros) {
+          if (b.fila > before.fila) {
+            const prevId = b.id;
+            b.fila -= 1;
+            b.id = 'r' + b.fila;
+            if (Object.hasOwn(this.state.metaLibros, prevId)) {
+              nextMeta[b.id] = this.state.metaLibros[prevId];
+              if (prevId !== b.id && !this.state.libros.some(x => x.id === prevId)) delete nextMeta[prevId];
+            }
+          }
+        }
+        this.state.metaLibros = nextMeta;
+      } else {
+        delete this.state.metaLibros[before.id];
+      }
+      const mediaNames = [...(before.portadas || []), ...(before.contraportadas || []), ...(before.infoArchivo ? [before.infoArchivo] : [])];
+      this.history('baja', { ...before, _meta: oldMeta || null }, null, usuario);
+      this.save();
+      await this.trashUnused(mediaNames);
+      return { eliminado: id, titulo: before.titulo };
+    });
+  }
   import(buffer, usuario = '') {
     return this.serial(async () => {
       if (this.provider.listBooks) throw error('Importa el Excel preparado en OneDrive o Google Sheets. La importación directa corresponde a la alternativa independiente.');
@@ -804,9 +837,25 @@ class Catalogo {
       this.save(); return report;
     });
   }
-  undo(id, usuario = '') {
+  undo(id, usuario = '', { isAdmin = true } = {}) {
     return this.serial(async () => {
       const item = this.state.historial.find(h => h.id === id);
+      if (item?.accion === 'baja' && item.antes && !item.deshecho) {
+        if (!isAdmin) throw error('Solo el administrador puede restaurar libros eliminados.', 403);
+        const toRestore = [...(item.antes.portadas || []), ...(item.antes.contraportadas || []), ...(item.antes.infoArchivo ? [item.antes.infoArchivo] : [])];
+        await this.restoreNeeded(toRestore);
+        let book = { ...cleanBook(item.antes), id: this.provider.simpleSheet ? crypto.randomUUID() : (item.antes.id || crypto.randomUUID()), fila: 0 };
+        if (this.provider.add) book = (await this.provider.add(book)) || book;
+        const now = new Date().toISOString();
+        const restoredMeta = item.antes._meta || { origen: 'web', creadoPor: String(usuario || ''), creadoEn: now, modificadoPor: String(usuario || ''), modificadoEn: now };
+        if (usuario) { restoredMeta.modificadoPor = String(usuario); restoredMeta.modificadoEn = now; }
+        this.state.metaLibros[book.id] = restoredMeta;
+        this.state.libros.push(book);
+        item.deshecho = true;
+        this.history('deshacer', null, book, usuario);
+        this.save();
+        return { ...book, _revision: revision(book), _meta: restoredMeta };
+      }
       if (!item?.antes || !item.despues || item.deshecho) throw error('Este cambio no se puede deshacer.');
       const current = this.get(item.libroId), changes = {};
       for (const k of Object.keys(cleanBook(item.antes))) if (JSON.stringify(item.antes[k]) !== JSON.stringify(item.despues[k])) changes[k] = item.antes[k];

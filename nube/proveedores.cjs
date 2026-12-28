@@ -105,6 +105,14 @@ class Microsoft {
     await this.call(this.workbook + '/tables/Catalogo/rows/add', { method: 'POST', body: { index: null, values: [bookToRow(book).map(v => /^[=+@]/.test(v) ? "'" + v : v)] } });
     return book;
   }
+  async remove(id, before) {
+    const current = rowsToBooks(await this.rows()).find(x => x.id === id);
+    if (!current) throw error('El libro ya no está en el Excel. Actualiza el catálogo.', 409);
+    assertUnchanged(current, before, cleanBook(before));
+    const addr = 'A' + current.fila + ':S' + current.fila;
+    await this.call(this.workbook + "/worksheets/" + enc(this.sheet) + "/range(address='" + addr + "')/delete", { method: 'POST', body: { shift: 'Up' } });
+    return { eliminado: id };
+  }
   async listMedia() {
     let url = this.root + '/items/' + enc(this.env.MS_FOLDER_ID) + '/children?$select=id,name,size,lastModifiedDateTime,eTag,file&$top=200'; const all = [];
     while (url) { const page = await this.call(url); all.push(...(page.value || []).filter(f => f.file)); url = page['@odata.nextLink']; }
@@ -129,6 +137,7 @@ class Google {
     required(env, ['GOOGLE_SHEET_ID', 'GOOGLE_FOLDER_ID']); this.env = env; this.name = 'Google Sheets + Drive';
     this.client = deps.client || googleClient(env, dataDir); this.fetcher = deps.fetcher || fetch;
     this.sheet = env.GOOGLE_SHEET_NAME || 'Catalogo'; this.root = SHEETS + '/' + enc(env.GOOGLE_SHEET_ID);
+    this.sheetGridId = null;
     this.simpleSheet = undefined;
     this.excelInDrive = false;
     this._excelTag = '';
@@ -149,7 +158,19 @@ class Google {
       titles.find(t => ['biblioteca', 'catalogo'].includes(norm(t))) ||
       titles[0];
     this.sheet = chosen;
+    this.sheetGridId = null;
     return chosen;
+  }
+  async resolveSheetId() {
+    if (this.sheetGridId != null) return this.sheetGridId;
+    const meta = await this.call(this.root + '?fields=sheets.properties(sheetId,title)');
+    const sheets = (meta.sheets || []).map(s => s.properties).filter(p => p && p.title);
+    const wanted = norm(this.sheet);
+    const match = sheets.find(p => norm(p.title) === wanted) || sheets[0];
+    if (!match || match.sheetId == null) throw error('No se ha podido localizar la pestaña en Google Sheets.', 400);
+    this.sheet = match.title;
+    this.sheetGridId = match.sheetId;
+    return this.sheetGridId;
   }
   extractCell(v) {
     if (v instanceof Date) return v.toISOString().slice(0, 10);
@@ -375,6 +396,36 @@ class Google {
     if (!fresh.length) return [];
     await this.call(this.root + '/values/' + enc(this.range('A:S')) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: { values: fresh.map(b => bookToRow(b)) } });
     return fresh;
+  }
+  async remove(id, before) {
+    if (this.simpleSheet === undefined) await this.rows();
+    const checkFields = {};
+    const keys = this.simpleSheet ? SHEET_FIELDS.filter(f => f !== 'articulo') : Object.keys(cleanBook(before));
+    for (const k of keys) checkFields[k] = before[k];
+    if (this.excelInDrive) {
+      const { wb, ws, rows } = await this.loadExcelWorkbook();
+      const current = rowsToBooks(rows, 'auto').find(x => x.id === id);
+      if (!current) throw error('El libro ya no está en la hoja. Actualiza el catálogo.', 409);
+      assertUnchanged(current, before, checkFields);
+      ws.spliceRows(current.fila, 1);
+      await this.saveExcelWorkbook(wb);
+      return { eliminado: id };
+    }
+    const current = rowsToBooks(await this.rows(), 'auto').find(x => x.id === id);
+    if (!current) throw error('El libro ya no está en la hoja. Actualiza el catálogo.', 409);
+    assertUnchanged(current, before, checkFields);
+    const sheetId = await this.resolveSheetId();
+    await this.call(this.root + ':batchUpdate', {
+      method: 'POST',
+      body: {
+        requests: [{
+          deleteDimension: {
+            range: { sheetId, dimension: 'ROWS', startIndex: current.fila - 1, endIndex: current.fila }
+          }
+        }]
+      }
+    });
+    return { eliminado: id };
   }
   async listMedia() {
     const all = []; let pageToken = '';

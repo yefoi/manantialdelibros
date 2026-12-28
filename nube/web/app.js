@@ -527,6 +527,7 @@
               <label class="boton boton-contorno">${l.infoArchivo ? 'Cambiar documento' : 'Subir documento'}
                 <input type="file" accept=".docx,.txt,.md,.pdf" data-subir="info" hidden></label>
               <button class="boton boton-contorno" type="button" id="btnEditarFicha">Editar ficha</button>
+              ${estado.sesion.esAdmin ? '<button class="boton boton-peligro" type="button" id="btnEliminarLibro">Eliminar libro</button>' : ''}
             </div>
             <div id="editorFicha" hidden></div>
           </div>
@@ -1187,7 +1188,7 @@
 
   /* ------------------------------------------- historial de cambios */
   const ETIQUETA_ACCION = {
-    estado: 'Estado', ficha: 'Ficha', alta: 'Alta', archivo: 'Archivos',
+    estado: 'Estado', ficha: 'Ficha', alta: 'Alta', baja: 'Eliminado', archivo: 'Archivos',
     deshacer: 'Deshacer', importacion: 'Importación'
   };
   const SERIES_HISTORIAL = [
@@ -1545,6 +1546,7 @@
 
   function resumenCambio(e) {
     if (e.accion === 'alta') return 'Libro añadido al catálogo';
+    if (e.accion === 'baja') return 'Libro eliminado del catálogo';
     if (e.accion === 'importacion') return 'Catálogo importado desde Excel';
     if (!e.antes || !e.despues) return '';
     const partes = [];
@@ -1570,15 +1572,17 @@
   }
 
   function historialEntrada(e) {
-    const puede = e.accion !== 'deshacer' && e.antes && e.despues && !e.deshecho;
+    const puedeBaja = e.accion === 'baja' && e.antes && !e.deshecho && estado.sesion.esAdmin;
+    const puede = puedeBaja || (e.accion !== 'deshacer' && e.antes && e.despues && !e.deshecho);
     const detalle = resumenCambio(e);
     const meta = [fechaHora(e.fecha), e.usuario, e.deshecho ? 'deshecho' : ''].filter(Boolean).join(' · ');
     const accionEtiqueta = (e.accion === 'ficha' && e.antes && e.despues &&
       Object.keys(NOMBRE_CAMPO).filter((k) => JSON.stringify(e.antes[k] ?? '') !== JSON.stringify(e.despues[k] ?? '')).join(',') === 'estado')
       ? 'Estado'
       : (ETIQUETA_ACCION[e.accion] || e.accion);
+    const enlazable = e.libroId && estado.libros.some((b) => b.id === e.libroId);
     return '<article class="historial-fila' + (e.deshecho ? ' deshecho' : '') + '"' +
-      (e.libroId ? ' data-id="' + escap(e.libroId) + '"' : '') + '>' +
+      (enlazable ? ' data-id="' + escap(e.libroId) + '"' : '') + '>' +
       '<span class="insignia-accion">' + escap(accionEtiqueta) + '</span>' +
       '<div class="historial-texto">' +
         '<p class="historial-titulo">' + escap(e.titulo || (e.accion === 'importacion' ? 'Importación inicial' : '—')) + '</p>' +
@@ -2091,6 +2095,36 @@
       if (e.target.closest('#btnCancelarEdicion')) {
         $('#editorFicha').hidden = true; $('#editorFicha').innerHTML = '';
         $('#btnEditarFicha').hidden = false;
+        return;
+      }
+      const btnEliminar = e.target.closest('#btnEliminarLibro');
+      if (btnEliminar) {
+        if (!estado.sesion.esAdmin) return;
+        const tieneArchivos = Boolean((l.portadas && l.portadas.length) || (l.contraportadas && l.contraportadas.length) || l.infoArchivo);
+        const ok = await confirmarModal({
+          titulo: 'Eliminar libro del catálogo',
+          mensaje: 'Se eliminará «' + l.titulo + '» de la web y de la hoja de cálculo' +
+            (tieneArchivos ? ', y sus fotos/documento exclusivos se moverán a la papelera de Drive' : '') +
+            '. Podrás recuperarlo desde Historial → Deshacer.',
+          textoAceptar: 'Eliminar libro',
+          peligro: true
+        });
+        if (!ok) return;
+        btnEliminar.disabled = true;
+        try {
+          await api('/api/libros/' + encodeURIComponent(l.id), {
+            method: 'DELETE',
+            headers: { 'If-Match': l._revision || '' }
+          });
+          cerrarDetalle();
+          await cargarLibros();
+          if ($('#panelRevision').open) pintarRevision();
+          if ($('#panelMapa').open) pintarMapa();
+          toast('Libro eliminado');
+        } catch (err) {
+          toast(err.message, true);
+          btnEliminar.disabled = false;
+        }
         return;
       }
     });

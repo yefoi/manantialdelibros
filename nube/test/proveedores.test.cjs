@@ -115,6 +115,12 @@ test('Google detecta pestaña Biblioteca y trabaja nativamente con hojas Excel d
       calls.push({url,o});
       if(url.includes("Catalogo'!A%3AS"))return new Response(JSON.stringify({error:{message:"Unable to parse range: 'Catalogo'!A:S"}}),{status:400,headers:{'Content-Type':'application/json'}});
       if(url.includes('fields=sheets.properties.title'))return response({sheets:[{properties:{title:'Biblioteca'}}]});
+      if(url.includes('fields=sheets.properties(sheetId,title)'))return response({sheets:[{properties:{sheetId:77,title:'Biblioteca'}}]});
+      if(o.method==='POST'&&url.includes(':batchUpdate')&&!url.includes('/values:batchUpdate')){
+        const req0=JSON.parse(o.body).requests[0];
+        if(req0?.deleteDimension){sheetRows.splice(req0.deleteDimension.range.startIndex,1);}
+        return response({});
+      }
       if(o.method==='POST'&&url.includes(':append')){
         const vals=JSON.parse(o.body).values;
         const start=sheetRows.length+1;
@@ -162,4 +168,14 @@ test('Google detecta pestaña Biblioteca y trabaja nativamente con hojas Excel d
   assert.equal(appendCalls.length,1);
   assert.equal(multi[0].id,'r4');
   assert.equal(multi[1].id,'r5');
+  // Eliminar fila envia deleteDimension al sheetId real (77)
+  calls.length=0;
+  await provider.remove('r4',multi[0]);
+  const delCall=calls.find(c=>c.o.method==='POST'&&c.url.includes(':batchUpdate')&&!c.url.includes('/values:batchUpdate'));
+  assert.ok(delCall);
+  const delReq=JSON.parse(delCall.o.body).requests[0].deleteDimension.range;
+  assert.equal(delReq.sheetId,77);
+  assert.equal(delReq.startIndex,3);
+  assert.equal(delReq.endIndex,4);
+  assert.equal(sheetRows.length,4);
 });
