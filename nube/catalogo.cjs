@@ -660,9 +660,18 @@ class Catalogo {
         delete this.state.metaLibros[before.id];
       }
       const mediaNames = [...(before.portadas || []), ...(before.contraportadas || []), ...(before.infoArchivo ? [before.infoArchivo] : [])];
+      if (mediaNames.length && !this.files.length && this.provider.listMedia) {
+        try { this.files = (await this.provider.listMedia()).filter(f => safeName(f.name)); } catch { /* non-fatal */ }
+      }
       this.history('baja', { ...before, _meta: oldMeta || null }, null, usuario);
       this.save();
       await this.trashUnused(mediaNames);
+      for (const name of mediaNames) {
+        if (this.referenced(name)) continue;
+        for (const p of [path.join(this.dataDir, 'cache', 'orig-' + name), path.join(this.dataDir, 'cache', 'thumb-' + name + '.jpg')]) {
+          try { if (fs.existsSync(p)) fs.unlinkSync(p); } catch { /* ignore */ }
+        }
+      }
       return { eliminado: id, titulo: before.titulo };
     });
   }
