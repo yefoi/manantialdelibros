@@ -9,6 +9,7 @@ const STATIC_URLS = [
   '/icons/icon-192.png',
   '/img/logo-fundacion-manantial.png',
   '/img/gorro-navidad.png',
+  '/img/anio-nuevo-2027.png',
   '/assets/img/logo-libros.png'
 ];
 

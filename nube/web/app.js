@@ -11,13 +11,30 @@
   const leerPref = (k, def) => { try { return localStorage.getItem(k) || def; } catch { return def; } };
   const guardarPref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* modo privado */ } };
 
-  // Gorro navideño en los logos del catálogo durante diciembre y hasta el 1 de enero inclusive
-  (function aplicarGorroNavidad() {
+  // Adornos de temporada en los logos:
+  // - Diciembre (hasta 31 dic inclusive): gorro de Navidad
+  // - Del 1 al 6 de enero inclusive: chistera de Año Nuevo + "¡Feliz 2027!"
+  // (Se puede previsualizar con ?fiesta=2027 o ?fiesta=navidad en la URL)
+  (function aplicarAdornoTemporada() {
     const hoy = new Date();
     const m = hoy.getMonth();
     const d = hoy.getDate();
-    const activo = (m === 11) || (m === 0 && d <= 1);
-    document.documentElement.classList.toggle('navidad', activo);
+    let modo = '';
+    try { modo = (new URLSearchParams(location.search).get('fiesta') || '').toLowerCase(); } catch { /* noop */ }
+    const esNavidad = modo === 'navidad' || (!modo && m === 11);
+    const esAnioNuevo = modo === '2027' || modo === 'nuevo' || (!modo && m === 0 && d >= 1 && d <= 6);
+    document.documentElement.classList.toggle('navidad', esNavidad);
+    document.documentElement.classList.toggle('anio-nuevo', esAnioNuevo);
+    const saludo = $('#saludoFiesta');
+    if (saludo) {
+      if (esAnioNuevo) {
+        const anio = modo === '2027' ? 2027 : hoy.getFullYear();
+        saludo.textContent = '✦ ¡Feliz ' + anio + '! ✦';
+        saludo.hidden = false;
+      } else {
+        saludo.hidden = true;
+      }
+    }
   })();
 
   const estado = {
