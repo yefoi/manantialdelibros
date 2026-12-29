@@ -266,7 +266,7 @@
     if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
     m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(f);
     if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
-    m = /^([a-z0-9]{3,4})[/-](\d{2}|\d{4})$/i.exec(f);
+    m = /^([a-z0-9]{3,4})[./-](\d{2}|\d{4})$/i.exec(f);
     if (m && MESES_ES[m[1].toLowerCase()]) {
       const y = m[2].length === 2 ? '20' + m[2] : m[2];
       return y + '-' + MESES_ES[m[1].toLowerCase()] + '-01';
@@ -276,11 +276,21 @@
 
   function mapaRecientes() {
     const info = new Map();
-    let ultimaFechaVista = '';
-    estado.libros.forEach((l, i) => {
+    const limiteFuturo = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    let maxFecha = '';
+    let ultimoConFecha = -1;
+    const fechas = estado.libros.map((l, i) => {
       const f = fechaISO(l.fechaEntrada);
-      if (f && f > ultimaFechaVista) ultimaFechaVista = f;
-      info.set(l.id, { fecha: f || ultimaFechaVista, orden: i });
+      const valida = f && f <= limiteFuturo ? f : '';
+      if (valida) {
+        ultimoConFecha = i;
+        if (valida > maxFecha) maxFecha = valida;
+      }
+      return valida;
+    });
+    estado.libros.forEach((l, i) => {
+      const fecha = fechas[i] || (i > ultimoConFecha ? maxFecha : '');
+      info.set(l.id, { fecha, orden: i });
     });
     return info;
   }
