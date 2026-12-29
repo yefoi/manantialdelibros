@@ -64,6 +64,18 @@
   const img = (nombre) => urlMedia('thumb', nombre === undefined ? '' : nombre);
 
   const ETIQUETA_ESTADO = { Disponible: 'Disponible', Prestado: 'Prestado', Donado: 'Donado', '': 'Sin estado' };
+  const CATEGORIAS_OFICIALES = ['Novela', 'Relato', 'Teatro', 'Poesía', 'No Ficción', 'Ensayo', 'Autoayuda', 'Biografía', 'Otros'];
+
+  function opcionesCategoriaSelect(valorActual) {
+    const raw = String(valorActual || '').trim();
+    const canon = CATEGORIAS_OFICIALES.find((c) => norm(c) === norm(raw)) || '';
+    const elegido = canon || raw;
+    const lista = CATEGORIAS_OFICIALES.slice();
+    if (raw && !canon) lista.push(raw);
+    return '<option value="">Sin categoría</option>' + lista.map((c) =>
+      '<option value="' + escap(c) + '"' + (c === elegido ? ' selected' : '') + '>' + escap(c) + '</option>'
+    ).join('');
+  }
 
   const hoyISO = () => {
     const d = new Date();
@@ -394,7 +406,7 @@
     selSig.innerHTML = '<option value="">Todas las categorías</option>' +
       opciones.map(([s, n]) => `<option value="${escap(s)}">${escap(s)} (${n})</option>`).join('');
     if (opciones.some(([s]) => s === sigElegida)) selSig.value = sigElegida;
-    $('#listaSignaturas').innerHTML = opciones.map(([s]) => `<option value="${escap(s)}">`).join('');
+    $('#listaSignaturas').innerHTML = CATEGORIAS_OFICIALES.map((s) => `<option value="${escap(s)}">`).join('');
 
     const eds = Array.from(editoriales.entries()).sort((a, b) => a[0].localeCompare(b[0], 'es'));
     const selEd = $('#selEditorial');
@@ -576,7 +588,7 @@
           <label class="campo ancho"><span>Título *</span><input type="text" name="titulo" value="${escap(l.titulo)}" required></label>
           <label class="campo"><span>Autor</span><input type="text" name="autor" value="${escap(l.autor || '')}"></label>
           <label class="campo"><span>Editorial</span><input type="text" name="editorial" value="${escap(l.editorial || '')}"></label>
-          <label class="campo"><span>Categoría</span><input type="text" name="signatura" value="${escap(l.signatura || '')}" list="listaSignaturas"></label>
+          <label class="campo"><span>Categoría</span><select name="signatura">${opcionesCategoriaSelect(l.signatura)}</select></label>
           <label class="campo"><span>Estantería</span><input type="text" name="estanteria" value="${escap(l.estanteria || '')}"></label>
           <label class="campo"><span>Balda</span><input type="text" name="balda" value="${escap(l.balda || '')}"></label>
           <label class="campo"><span>Páginas</span><input type="text" name="paginas" value="${escap(l.paginas || '')}"></label>

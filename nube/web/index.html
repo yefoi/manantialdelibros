@@ -375,7 +375,20 @@
       <p class="aviso ancho" id="nuevoDuplicado" role="status" hidden></p>
       <label class="campo"><span>Autor</span><input type="text" id="nuevoAutor"></label>
       <label class="campo"><span>Editorial</span><input type="text" id="nuevoEditorial"></label>
-      <label class="campo"><span>Categoría</span><input type="text" id="nuevoSignatura" list="listaSignaturas"></label>
+      <label class="campo"><span>Categoría</span>
+        <select id="nuevoSignatura">
+          <option value="">Sin categoría</option>
+          <option value="Novela">Novela</option>
+          <option value="Relato">Relato</option>
+          <option value="Teatro">Teatro</option>
+          <option value="Poesía">Poesía</option>
+          <option value="No Ficción">No Ficción</option>
+          <option value="Ensayo">Ensayo</option>
+          <option value="Autoayuda">Autoayuda</option>
+          <option value="Biografía">Biografía</option>
+          <option value="Otros">Otros</option>
+        </select>
+      </label>
       <label class="campo"><span>Estantería</span><input type="text" id="nuevoEstanteria"></label>
       <label class="campo"><span>Balda</span><input type="text" id="nuevoBalda"></label>
       <label class="campo"><span>Estado</span>
