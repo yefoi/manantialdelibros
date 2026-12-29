@@ -820,7 +820,8 @@
     origenActual = o;
     const caja = $('#seccionOrigen');
     const tabBtn = $('#tabBtnNube');
-    if (!o || !o.editable) {
+    const esNube = Boolean(o && (o.tipo === 'google' || o.tipo === 'microsoft'));
+    if (!esNube) {
       caja.hidden = true;
       if (tabBtn) tabBtn.hidden = true;
       if (estado.tabAjustes === 'nube') activarTabAjustes('catalogo');
@@ -830,18 +831,27 @@
     if (tabBtn) tabBtn.hidden = false;
     $('#origenError').hidden = true;
     const esGoogle = o.tipo === 'google';
+    const editable = Boolean(o.editable);
     $('#origenTitulo').textContent = esGoogle ? 'Hoja de Google Sheets y carpeta de Drive' : 'Excel y carpeta de Microsoft 365';
-    $('#origenAyuda').textContent = esGoogle
-      ? 'Pega el enlace completo de Google Sheets / Drive o solo su ID. Si los archivos pertenecen a otra cuenta, compártelos con permiso de Editor con la cuenta conectada. Antes de guardar se comprueba el acceso sin alterar el catálogo actual.'
-      : 'Introduce los IDs reales de la unidad, el Excel y la carpeta en OneDrive/SharePoint. Antes de guardar se comprueba el acceso sin alterar el catálogo actual.';
+    $('#origenAyuda').textContent = editable
+      ? (esGoogle
+        ? 'Pega el enlace completo de Google Sheets / Drive o solo su ID. Si los archivos pertenecen a otra cuenta, compártelos con permiso de Editor con la cuenta conectada. Antes de guardar se comprueba el acceso sin alterar el catálogo actual.'
+        : 'Introduce los IDs reales de la unidad, el Excel y la carpeta en OneDrive/SharePoint. Antes de guardar se comprueba el acceso sin alterar el catálogo actual.')
+      : 'Enlaces conectados actualmente al catálogo. Puedes abrirlos o copiarlos; solo el administrador puede modificarlos.';
     $('#campoOrigenDrive').hidden = esGoogle;
-    $('#origenDriveId').required = !esGoogle;
+    $('#origenDriveId').required = !esGoogle && editable;
     $('#origenDriveId').value = o.driveId || '';
-    $('#origenSheetLabel').textContent = esGoogle ? 'Hoja de Google Sheets (enlace o ID)' : 'ID del archivo Excel';
-    $('#origenFolderLabel').textContent = esGoogle ? 'Carpeta de fotos en Google Drive (enlace o ID)' : 'ID de la carpeta de fotos';
+    $('#origenSheetLabel').textContent = esGoogle ? (editable ? 'Hoja de Google Sheets (enlace o ID)' : 'Hoja de Google Sheets') : 'ID del archivo Excel';
+    $('#origenFolderLabel').textContent = esGoogle ? (editable ? 'Carpeta de fotos en Google Drive (enlace o ID)' : 'Carpeta de fotos en Google Drive') : 'ID de la carpeta de fotos';
     $('#origenSheetId').value = esGoogle ? (o.sheetUrl || o.sheetId || '') : (o.excelId || '');
     $('#origenFolderId').value = esGoogle ? (o.folderUrl || o.folderId || '') : (o.folderId || '');
     $('#origenSheetName').value = o.sheetName || 'Catalogo';
+    ['origenDriveId', 'origenSheetId', 'origenFolderId', 'origenSheetName'].forEach((id) => {
+      const inp = $('#' + id);
+      if (inp) inp.readOnly = !editable;
+    });
+    const btnGuardar = $('#btnGuardarOrigen');
+    if (btnGuardar) btnGuardar.hidden = !editable;
     const aHoja = $('#enlaceAbrirHoja');
     const aCarpeta = $('#enlaceAbrirCarpeta');
     if (esGoogle && o.sheetUrl) { aHoja.href = o.sheetUrl; aHoja.hidden = false; } else { aHoja.hidden = true; }

@@ -70,7 +70,14 @@ test('Cambiar enlaces de Google en Ajustes valida antes de aplicar y persiste al
   assert.equal((await fetch(root+'/api/origen')).status,401);
   const cookie=await login(root),headers={Cookie:cookie,'Content-Type':'application/json'};
   const orig=await(await fetch(root+'/api/origen',{headers:{Cookie:cookie}})).json();
-  assert.equal(orig.tipo,'google');assert.equal(orig.sheetId,'sheet_orig_1234567890');assert.match(orig.sheetUrl,/sheet_orig_1234567890/);
+  assert.equal(orig.tipo,'google');assert.equal(orig.editable,true);assert.equal(orig.sheetId,'sheet_orig_1234567890');assert.match(orig.sheetUrl,/sheet_orig_1234567890/);
+  // Un socio normal puede ver los enlaces pero no cambiarlos
+  assert.equal((await fetch(root+'/api/usuarios',{method:'POST',headers,body:JSON.stringify({usuario:'luisa',clave:'clave-luisa-123',rol:'socio'})})).status,201);
+  const luisaRes=await fetch(root+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usuario:'luisa',clave:'clave-luisa-123'})});
+  const luisaCookie=luisaRes.headers.get('set-cookie').split(';')[0];
+  const luisaOrig=await(await fetch(root+'/api/origen',{headers:{Cookie:luisaCookie}})).json();
+  assert.equal(luisaOrig.editable,false);assert.match(luisaOrig.sheetUrl,/sheet_orig_1234567890/);assert.match(luisaOrig.folderUrl,/folder_orig_1234567890/);
+  assert.equal((await fetch(root+'/api/origen',{method:'POST',headers:{Cookie:luisaCookie,'Content-Type':'application/json'},body:JSON.stringify({sheetId:'sheet_nuevo_9876543210',folderId:'folder_nuevo_9876543210'})})).status,403);
   assert.equal((await fetch(root+'/api/origen',{method:'POST',headers,body:JSON.stringify({sheetId:'malo',folderId:'folder_orig_1234567890'})})).status,400);
   const failed=await fetch(root+'/api/origen',{method:'POST',headers,body:JSON.stringify({sheetId:'sheet_inaccesible_0001',folderId:'folder_orig_1234567890'})});
   assert.equal(failed.status,503);
@@ -105,7 +112,7 @@ test('Gestión de socios desde Ajustes, roles, sesiones aisladas y autoría en h
   assert.equal((await fetch(root+'/api/usuarios',{headers:{Cookie:mariaCookie}})).status,403);
   assert.equal((await fetch(root+'/api/usuarios',{method:'POST',headers:mariaHeaders,body:JSON.stringify({usuario:'pepe',clave:'clave-pepe-123'})})).status,403);
   const mariaOrigen=await(await fetch(root+'/api/origen',{headers:{Cookie:mariaCookie}})).json();
-  assert.equal(mariaOrigen.editable,false);assert.equal(mariaOrigen.sheetUrl,undefined);assert.equal(mariaOrigen.folderUrl,undefined);
+  assert.equal(mariaOrigen.editable,false);
   assert.equal((await fetch(root+'/api/origen',{method:'POST',headers:mariaHeaders,body:JSON.stringify({sheetId:'x',folderId:'y'})})).status,403);
   const added=await fetch(root+'/api/libros',{method:'POST',headers:mariaHeaders,body:JSON.stringify({titulo:'Libro de María',autor:'Autora'})});assert.equal(added.status,201);
   const b=(await added.json()).libro;

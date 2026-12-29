@@ -290,6 +290,7 @@ html[data-tema="oscuro"] .portada-ultimo-btn { color: var(--azul); }
   padding: 9px 11px; font-size: .84rem; color: var(--tinta); min-width: 0;
 }
 .campo select:focus, .campo input:focus, .campo textarea:focus { border-color: var(--azul); }
+.campo input[readonly] { background: var(--papel); color: var(--tinta-suave); }
 .campo textarea { resize: vertical; font-family: var(--sans); }
 .campo-check { flex-direction: row; align-items: center; gap: 8px; padding-bottom: 10px; }
 .campo-check input { accent-color: var(--azul); width: 16px; height: 16px; }

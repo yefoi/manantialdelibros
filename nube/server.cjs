@@ -272,8 +272,8 @@ function createApp(env = process.env, deps = {}) {
         if (method === 'POST' && route === '/api/sync') { await catalog.sync(); return send(res, 200, { ok: true }); }
         if (method === 'POST' && route === '/api/emparejar') { return send(res, 200, { ok: true, ...(await catalog.linkPending({ continuar: url.searchParams.get('continuar') === '1' })) }); }
         if (method === 'GET' && route === '/api/origen') {
-          if (!isAdmin) return send(res, 200, { tipo: providerKey, proveedor: catalog.provider.name, editable: false });
-          return send(res, 200, currentOrigen());
+          const orig = currentOrigen();
+          return send(res, 200, { ...orig, editable: Boolean(isAdmin && orig.editable) });
         }
         if (method === 'POST' && route === '/api/origen') {
           if (!isAdmin) throw error('Solo el administrador puede cambiar los enlaces de la nube.', 403);
