@@ -13,8 +13,9 @@
 
   // Adornos de temporada en los logos:
   // - Diciembre (hasta 31 dic inclusive): gorro de Navidad
-  // - Del 1 al 6 de enero inclusive: chistera de Año Nuevo + "¡Feliz 2027!"
-  // (Se puede previsualizar con ?fiesta=2027 o ?fiesta=navidad en la URL)
+  // - Del 1 al 4 de enero: chistera de Año Nuevo + "¡Feliz 2027!"
+  // - 5 y 6 de enero (Reyes): corona de los Reyes Magos + "¡Felices Reyes!"
+  // (Previsualizable con ?fiesta=navidad, ?fiesta=2027 o ?fiesta=reyes)
   (function aplicarAdornoTemporada() {
     const hoy = new Date();
     const m = hoy.getMonth();
@@ -22,12 +23,17 @@
     let modo = '';
     try { modo = (new URLSearchParams(location.search).get('fiesta') || '').toLowerCase(); } catch { /* noop */ }
     const esNavidad = modo === 'navidad' || (!modo && m === 11);
-    const esAnioNuevo = modo === '2027' || modo === 'nuevo' || (!modo && m === 0 && d >= 1 && d <= 6);
+    const esAnioNuevo = modo === '2027' || modo === 'nuevo' || (!modo && m === 0 && d >= 1 && d <= 4);
+    const esReyes = modo === 'reyes' || (!modo && m === 0 && (d === 5 || d === 6));
     document.documentElement.classList.toggle('navidad', esNavidad);
     document.documentElement.classList.toggle('anio-nuevo', esAnioNuevo);
+    document.documentElement.classList.toggle('reyes', esReyes);
     const saludo = $('#saludoFiesta');
     if (saludo) {
-      if (esAnioNuevo) {
+      if (esReyes) {
+        saludo.textContent = '✦ ¡Felices Reyes! ✦';
+        saludo.hidden = false;
+      } else if (esAnioNuevo) {
         const anio = modo === '2027' ? 2027 : hoy.getFullYear();
         saludo.textContent = '✦ ¡Feliz ' + anio + '! ✦';
         saludo.hidden = false;

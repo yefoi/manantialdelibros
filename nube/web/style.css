@@ -155,9 +155,19 @@ html.anio-nuevo .logo-marco::after {
   background: url('/img/anio-nuevo-2027.png') no-repeat center / contain;
   pointer-events: none;
 }
-html.navidad .marca-logo, html.anio-nuevo .marca-logo { margin-top: 7px; margin-right: 6px; }
-html.navidad .marca-logo::after, html.anio-nuevo .marca-logo::after { top: -30%; }
-html.navidad .pie-logo, html.anio-nuevo .pie-logo { margin-top: 6px; margin-right: 5px; }
+html.reyes .logo-marco::after {
+  content: "";
+  position: absolute;
+  left: -16%;
+  top: -38%;
+  width: 132%;
+  aspect-ratio: 132 / 76;
+  background: url('/img/reyes-corona.png') no-repeat center / contain;
+  pointer-events: none;
+}
+html.navidad .marca-logo, html.anio-nuevo .marca-logo, html.reyes .marca-logo { margin-top: 7px; margin-right: 6px; }
+html.navidad .marca-logo::after, html.anio-nuevo .marca-logo::after, html.reyes .marca-logo::after { top: -30%; }
+html.navidad .pie-logo, html.anio-nuevo .pie-logo, html.reyes .pie-logo { margin-top: 6px; margin-right: 5px; }
 .marca-logo { width: 38px; height: 38px; flex: none; }
 .marca-texto {
   font-family: var(--titulo); font-weight: 600; font-size: 1.06rem;
@@ -217,7 +227,7 @@ html[data-tema="oscuro"] .fundacion-logo { filter: brightness(0) invert(1); opac
   width: clamp(74px, 10vw, 100px); aspect-ratio: 1 / 1; height: auto; margin: 0 auto 14px; display: block;
   filter: drop-shadow(0 8px 18px rgba(28, 49, 70, .16));
 }
-html.navidad .portada-logo, html.anio-nuevo .portada-logo { margin-top: 24px; }
+html.navidad .portada-logo, html.anio-nuevo .portada-logo, html.reyes .portada-logo { margin-top: 24px; }
 .portada-fiesta {
   display: inline-flex; align-items: center; gap: 6px;
   margin: 0 auto 10px; padding: 4px 14px; border-radius: 999px;
@@ -229,6 +239,14 @@ html.navidad .portada-logo, html.anio-nuevo .portada-logo { margin-top: 24px; }
 html[data-tema="oscuro"] .portada-fiesta {
   background: linear-gradient(135deg, #27425D, #1B3046); color: #FDE8A0;
   border-color: rgba(251, 227, 150, .45);
+}
+html.reyes .portada-fiesta {
+  background: linear-gradient(135deg, #8A1B31, #59101F); color: #FFF0AE;
+  border-color: rgba(232, 179, 62, .65);
+}
+html.reyes[data-tema="oscuro"] .portada-fiesta {
+  background: linear-gradient(135deg, #982038, #631324); color: #FFF2BC;
+  border-color: rgba(255, 240, 174, .5);
 }
 .portada h1 {
   font-size: clamp(1.5rem, 3.4vw, 2.1rem); font-weight: 700; letter-spacing: -.005em;
