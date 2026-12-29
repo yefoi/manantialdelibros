@@ -47,7 +47,7 @@
     libros: [],
     ultimaLista: [],
     sesion: { logueado: false, usuario: '', proveedor: '', independiente: true, ultimaSincronizacion: '', error: '' },
-    filtros: { texto: '', estado: '', signatura: '', editorial: '', orden: 'titulo', soloPortada: false, sinPortada: false },
+    filtros: { texto: '', estado: '', signatura: '', editorial: '', orden: 'titulo', soloPortada: true, sinPortada: false },
     vista: leerPref('manantial-vista', 'rejilla') === 'lista' ? 'lista' : 'rejilla',
     tema: leerPref('manantial-tema', 'claro') === 'oscuro' ? 'oscuro' : 'claro',
     tabAjustes: 'catalogo',
@@ -315,7 +315,7 @@
 
   function hayFiltrosActivos() {
     const f = estado.filtros;
-    return Boolean(f.texto.trim() || f.estado || f.signatura || f.editorial || f.soloPortada || f.sinPortada);
+    return Boolean(f.texto.trim() || f.estado || f.signatura || f.editorial || f.sinPortada);
   }
 
   function pintarChipsFiltros() {
@@ -327,7 +327,7 @@
     if (f.estado) chips.push(['estado', 'Estado: ' + f.estado]);
     if (f.signatura) chips.push(['signatura', 'Categoría: ' + f.signatura]);
     if (f.editorial) chips.push(['editorial', 'Editorial: ' + f.editorial]);
-    if (f.soloPortada) chips.push(['soloPortada', 'Solo con portada']);
+    if (f.soloPortada && chips.length) chips.push(['soloPortada', 'Solo con portada']);
     if (f.sinPortada) chips.push(['sinPortada', 'Sin portada']);
     caja.hidden = !chips.length;
     if (!chips.length) { caja.innerHTML = ''; return; }
@@ -370,7 +370,13 @@
     const trozo = lista.slice(0, estado.visibles);
     $('#rejilla').classList.toggle('vista-lista', estado.vista === 'lista');
     $('#rejilla').innerHTML = trozo.map(tarjetaHTML).join('');
-    $('#vacio').hidden = lista.length > 0;
+    const vacio = $('#vacio');
+    vacio.hidden = lista.length > 0;
+    if (!lista.length) {
+      vacio.textContent = estado.filtros.soloPortada
+        ? 'No hay libros con portada que coincidan con el filtro. Desmarca «Solo con portada» para buscar en todo el catálogo.'
+        : 'No hay libros que coincidan con la búsqueda.';
+    }
     $('#btnMas').hidden = lista.length <= estado.visibles;
     $('#contador').textContent = lista.length
       ? lista.length.toLocaleString('es-ES') + (lista.length === 1 ? ' libro' : ' libros')
@@ -1878,6 +1884,8 @@
     $('#selSignatura').addEventListener('change', (e) => { estado.filtros.signatura = e.target.value; pintar(true); });
     $('#selEditorial').addEventListener('change', (e) => { estado.filtros.editorial = e.target.value; pintar(true); });
     $('#selOrden').addEventListener('change', (e) => { estado.filtros.orden = e.target.value; pintar(true); });
+    $('#chkPortada').checked = estado.filtros.soloPortada;
+    $('#chkSinPortada').checked = estado.filtros.sinPortada;
     $('#chkPortada').addEventListener('change', (e) => {
       estado.filtros.soloPortada = e.target.checked;
       if (e.target.checked) { estado.filtros.sinPortada = false; $('#chkSinPortada').checked = false; }
