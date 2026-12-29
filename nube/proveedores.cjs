@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const { PublicClientApplication } = require('@azure/msal-node');
 const { OAuth2Client } = require('google-auth-library');
 const ExcelJS = require('exceljs');
-const { HEADERS, FIELDS, SHEET_FIELDS, EXTRA_FIELDS, detectSchema, norm, rowsToBooks, bookToRow, assertUnchanged, atomic, readJson, error } = require('./modelo.cjs');
+const { HEADERS, FIELDS, SHEET_FIELDS, EXTRA_FIELDS, detectSchema, norm, cleanBook, rowsToBooks, bookToRow, assertUnchanged, atomic, readJson, error } = require('./modelo.cjs');
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
@@ -110,7 +110,8 @@ class Microsoft {
     if (!current) throw error('El libro ya no está en el Excel. Actualiza el catálogo.', 409);
     assertUnchanged(current, before, cleanBook(before));
     const addr = 'A' + current.fila + ':S' + current.fila;
-    await this.call(this.workbook + "/worksheets/" + enc(this.sheet) + "/range(address='" + addr + "')/delete", { method: 'POST', body: { shift: 'Up' } });
+    const sheetName = this.env.MS_SHEET_NAME || 'Catalogo';
+    await this.call(this.workbook + "/worksheets/" + enc(sheetName) + "/range(address='" + addr + "')/delete", { method: 'POST', body: { shift: 'Up' } });
     return { eliminado: id };
   }
   async listMedia() {

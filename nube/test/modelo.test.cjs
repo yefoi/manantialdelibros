@@ -38,3 +38,13 @@ test('Reconstruye títulos con artículo invertido y extrae campos de docx con s
   assert.equal(fields.paginas, '210');
   assert.equal(fields.sinopsis, 'Historia breve.');
 });
+test('writeExcel limpia caracteres de control XML inválidos y conserva caracteres especiales', async () => {
+  const b = { ...cleanBook({ titulo: 'Río & <Mar> "Azul"', autor: 'A\x00B\x0bC\x1fD', sinopsis: 'Línea 1\nLínea 2\tOK', estado: 'Disponible' }), id: 'r2' };
+  const buf = await writeExcel([b]);
+  const loaded = await readExcel(buf);
+  assert.equal(loaded.length, 1);
+  assert.equal(loaded[0].titulo, 'Río & <Mar> "Azul"');
+  assert.equal(loaded[0].autor, 'ABCD');
+  assert.equal(loaded[0].sinopsis, 'Línea 1\nLínea 2\tOK');
+});
+

@@ -341,3 +341,21 @@ test('Emparejado masivo usa addMany, prioriza disponibles, desempata por editori
   await c.autoLinkFromMedia();
   assert.equal(downloads.length,0,'no debe redescargar docx omitidos en bucle');
 });
+test('diagnostico ignora archivos basura del sistema y plantillas en sinAsignar',async t=>{
+  const media=[
+    {id:'1',name:'Thumbs.db',size:10,tag:'t1'},
+    {id:'2',name:'desktop.ini',size:10,tag:'t2'},
+    {id:'3',name:'.DS_Store',size:10,tag:'t3'},
+    {id:'4',name:'~$temporal.docx',size:10,tag:'t4'},
+    {id:'5',name:'0 plantilla ficha.docx',size:10,tag:'t5'},
+    {id:'6',name:'libro real sin asignar 01.jpg',size:10,tag:'t6'}
+  ];
+  const provider={name:'Mock',listMedia:async()=>media,listBooks:async()=>[]};
+  const c=fixture(t,provider);
+  await c.sync();
+  const diag=c.diagnostico();
+  const sinAsignar=diag.avisos.find(a=>a.nombre==='Archivos sin asignar');
+  assert.ok(sinAsignar);
+  assert.deepEqual(sinAsignar.items.map(i=>i.archivo),['libro real sin asignar 01.jpg']);
+});
+

@@ -179,3 +179,19 @@ test('Google detecta pestaña Biblioteca y trabaja nativamente con hojas Excel d
   assert.equal(delReq.endIndex,4);
   assert.equal(sheetRows.length,4);
 });
+test('Microsoft.remove elimina la fila usando el nombre de pestaña configurado',async()=>{
+  const target=book('uno'),calls=[];
+  const provider=new Microsoft({MS_DRIVE_ID:'u',MS_EXCEL_ID:'e',MS_FOLDER_ID:'f',MS_SHEET_NAME:'Biblioteca'},'.',{
+    client:msClient,
+    fetcher:async(url,o)=>{
+      calls.push({url,o});
+      return response(o.method==='GET'?{address:'Biblioteca!A1:S2',values:[HEADERS,bookToRow(target)]}:{});
+    }
+  });
+  await provider.remove('uno',target);
+  const del=calls.find(c=>c.o.method==='POST');
+  assert.ok(del);
+  assert.match(del.url,/\/worksheets\/Biblioteca\/range\(address='A2:S2'\)\/delete$/);
+  assert.deepEqual(JSON.parse(del.o.body),{shift:'Up'});
+});
+

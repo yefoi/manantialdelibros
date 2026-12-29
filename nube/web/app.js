@@ -258,12 +258,19 @@
   }
 
   /* ------------------------------------------------------------ filtrado */
+  const MESES_ES = { ene: '01', feb: '02', mar: '03', abr: '04', may: '05', jun: '06', jul: '07', ago: '08', ags: '08', sep: '09', sept: '09', oct: '10', '0ct': '10', nov: '11', dic: '12' };
+
   function fechaISO(raw) {
     const f = String(raw || '').trim();
     let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(f);
     if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
     m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(f);
     if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+    m = /^([a-z0-9]{3,4})[/-](\d{2}|\d{4})$/i.exec(f);
+    if (m && MESES_ES[m[1].toLowerCase()]) {
+      const y = m[2].length === 2 ? '20' + m[2] : m[2];
+      return y + '-' + MESES_ES[m[1].toLowerCase()] + '-01';
+    }
     return '';
   }
 
@@ -611,6 +618,10 @@
   }
 
   function editorFicha(l) {
+    const feRaw = String(l.fechaEntrada || '').trim();
+    const fsRaw = String(l.fechaSalida || '').trim();
+    const feIso = /^\d{4}-\d{2}-\d{2}$/.test(feRaw) ? feRaw : '';
+    const fsIso = /^\d{4}-\d{2}-\d{2}$/.test(fsRaw) ? fsRaw : '';
     return `
       <form class="formulario editor-ficha-form" id="formEditar">
         <div class="formulario-rejilla">
@@ -622,8 +633,8 @@
           <label class="campo"><span>Balda</span><input type="text" name="balda" value="${escap(l.balda || '')}"></label>
           <label class="campo"><span>Páginas</span><input type="text" name="paginas" value="${escap(l.paginas || '')}"></label>
           <label class="campo"><span>Publicación</span><input type="text" name="fechaPublicacion" value="${escap(l.fechaPublicacion || '')}"></label>
-          <label class="campo"><span>Fecha de entrada</span><input type="date" name="fechaEntrada" value="${escap(l.fechaEntrada || '')}"></label>
-          <label class="campo"><span>Fecha de salida</span><input type="date" name="fechaSalida" value="${escap(l.fechaSalida || '')}"></label>
+          <label class="campo"><span>Fecha de entrada${feRaw && !feIso ? ' (' + escap(feRaw) + ')' : ''}</span><input type="date" name="fechaEntrada" value="${escap(feIso)}" data-inicial="${escap(feIso)}"></label>
+          <label class="campo"><span>Fecha de salida${fsRaw && !fsIso ? ' (' + escap(fsRaw) + ')' : ''}</span><input type="date" name="fechaSalida" value="${escap(fsIso)}" data-inicial="${escap(fsIso)}"></label>
           <label class="campo ancho"><span>Sinopsis</span><textarea name="sinopsis" rows="5">${escap(l.sinopsis || '')}</textarea></label>
           <label class="campo ancho"><span>Observaciones</span><input type="text" name="observaciones" value="${escap(l.observaciones || '')}"></label>
         </div>
@@ -2192,6 +2203,10 @@
       const datos = new FormData(e.target);
       const campos = {};
       datos.forEach((v, k) => { campos[k] = String(v); });
+      for (const k of ['fechaEntrada', 'fechaSalida']) {
+        const inp = e.target.querySelector('input[name="' + k + '"]');
+        if (inp && campos[k] === (inp.dataset.inicial || '')) delete campos[k];
+      }
       if (boton) boton.disabled = true;
       try {
         await guardarLibro(l.id, campos);

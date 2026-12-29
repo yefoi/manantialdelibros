@@ -109,12 +109,48 @@ async function readExcel(buffer) {
   for (const r of rows.slice(1)) for (const i of [8, 9]) if (/^\d{5}(\.\d+)?$/.test(r[i] || '')) r[i] = date(Number(r[i]));
   return rowsToBooks(rows, norm(rows[0]?.[11]) === 'id web');
 }
+function xmlSafe(s) {
+  return String(s ?? '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function crc32(buf) {
+  if (typeof require('node:zlib').crc32 === 'function') return require('node:zlib').crc32(buf) >>> 0;
+  let t = crc32.t;
+  if (!t) { t = crc32.t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t[n] = c; } }
+  let c = 0xFFFFFFFF; for (let i = 0; i < buf.length; i++) c = t[(c ^ buf[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function buildZip(entries) {
+  const zlib = require('node:zlib');
+  const parts = [], central = [];
+  let offset = 0;
+  for (const [nameStr, content] of entries) {
+    const name = Buffer.from(nameStr, 'utf8');
+    const raw = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+    const comp = zlib.deflateRawSync(raw, { level: 4 });
+    const crc = crc32(raw);
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(0x04034b50, 0); lfh.writeUInt16LE(20, 4); lfh.writeUInt16LE(0x0800, 6);
+    lfh.writeUInt16LE(8, 8); lfh.writeUInt16LE(0, 10); lfh.writeUInt16LE(33, 12);
+    lfh.writeUInt32LE(crc, 14); lfh.writeUInt32LE(comp.length, 18); lfh.writeUInt32LE(raw.length, 22);
+    lfh.writeUInt16LE(name.length, 26); lfh.writeUInt16LE(0, 28);
+    parts.push(lfh, name, comp);
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(20, 4); cd.writeUInt16LE(20, 6); cd.writeUInt16LE(0x0800, 8);
+    cd.writeUInt16LE(8, 10); cd.writeUInt16LE(0, 12); cd.writeUInt16LE(33, 14);
+    cd.writeUInt32LE(crc, 16); cd.writeUInt32LE(comp.length, 20); cd.writeUInt32LE(raw.length, 24);
+    cd.writeUInt16LE(name.length, 28); cd.writeUInt32LE(offset, 42);
+    central.push(cd, name);
+    offset += lfh.length + name.length + comp.length;
+  }
+  const cdBuf = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(entries.length, 8); eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12); eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, cdBuf, eocd]);
+}
 async function writeExcel(books) {
-  const wb = new ExcelJS.Workbook(); wb.creator = 'Manantial de Libros';
-  const ws = wb.addWorksheet('Catalogo', { views: [{ state: 'frozen', ySplit: 1 }] });
-  ws.addTable({ name: 'Catalogo', ref: 'A1', headerRow: true, style: { theme: 'TableStyleMedium2', showRowStripes: true }, columns: HEADERS.map(name => ({ name, filterButton: true })), rows: books.map(bookToRow) });
-  ws.columns.forEach((c, i) => { c.width = [1, 13].includes(i) ? 50 : i === 0 ? 12 : 22; });
-  for (let col = 12; col <= 19; col++) ws.getColumn(col).hidden = true;
+  const cols = HEADERS.map((_, i) => String.fromCharCode(65 + i));
+  const lastRow = Math.max(2, books.length + 1);
+  const maxRow = Math.max(books.length + 100, 500);
   const baseSignaturas = ['Autoayuda', 'Biografía', 'Ensayo', 'No Ficción', 'Novela', 'Otros', 'Poesía', 'Relato', 'Teatro'];
   const allSignaturas = [...new Set([...baseSignaturas, ...books.map(b => text(b.signatura).replace(/[",]/g, ' ').trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'es'));
   const signaturas = [];
@@ -123,11 +159,53 @@ async function writeExcel(books) {
     if (next.length <= 245) signaturas.push(s);
   }
   const estados = ESTADOS.filter(Boolean);
-  const maxRow = Math.max(books.length + 100, 500);
-  const warnList = (items, title) => ({ type: 'list', allowBlank: true, formulae: ['"' + items.join(',') + '"'], showErrorMessage: true, errorStyle: 'warning', errorTitle: title, error: 'Valor fuera de la lista sugerida. Puedes aceptarlo igualmente.' });
-  ws.dataValidations.add('E2:E' + maxRow, warnList(signaturas, 'Categoría nueva'));
-  ws.dataValidations.add('H2:H' + maxRow, warnList(estados, 'Estado'));
-  return Buffer.from(await wb.xlsx.writeBuffer());
+  const cellXml = (ref, val) => '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + xmlSafe(val) + '</t></is></c>';
+  const colsXml = HEADERS.map((_, i) => {
+    const idx = i + 1;
+    const width = (i === 1 || i === 13) ? 50 : i === 0 ? 12 : 22;
+    return '<col min="' + idx + '" max="' + idx + '" width="' + width + '" customWidth="1"' + (idx >= 12 ? ' hidden="1"' : '') + '/>';
+  }).join('');
+  const rowChunks = ['<row r="1">' + HEADERS.map((h, i) => cellXml(cols[i] + '1', h)).join('') + '</row>'];
+  for (let i = 0; i < books.length; i++) {
+    const rNum = i + 2;
+    const vals = bookToRow(books[i]);
+    let cells = '';
+    for (let c = 0; c < vals.length; c++) {
+      if (vals[c] !== '') cells += cellXml(cols[c] + rNum, vals[c]);
+    }
+    rowChunks.push('<row r="' + rNum + '">' + cells + '</row>');
+  }
+  const sheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+    '<dimension ref="A1:S' + lastRow + '"/>' +
+    '<sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+    '<sheetFormatPr defaultRowHeight="15"/>' +
+    '<cols>' + colsXml + '</cols>' +
+    '<sheetData>' + rowChunks.join('') + '</sheetData>' +
+    '<dataValidations count="2">' +
+    '<dataValidation type="list" errorStyle="warning" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="Categoría nueva" error="Valor fuera de la lista sugerida. Puedes aceptarlo igualmente." sqref="E2:E' + maxRow + '"><formula1>&quot;' + xmlSafe(signaturas.join(',')) + '&quot;</formula1></dataValidation>' +
+    '<dataValidation type="list" errorStyle="warning" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="Estado" error="Valor fuera de la lista sugerida. Puedes aceptarlo igualmente." sqref="H2:H' + maxRow + '"><formula1>&quot;' + xmlSafe(estados.join(',')) + '&quot;</formula1></dataValidation>' +
+    '</dataValidations>' +
+    '<tableParts count="1"><tablePart r:id="rId1"/></tableParts>' +
+    '</worksheet>';
+  const tableXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="Catalogo" displayName="Catalogo" ref="A1:S' + lastRow + '" headerRowCount="1" totalsRowShown="0">' +
+    '<autoFilter ref="A1:S' + lastRow + '"/>' +
+    '<tableColumns count="' + HEADERS.length + '">' +
+    HEADERS.map((h, i) => '<tableColumn id="' + (i + 1) + '" name="' + xmlSafe(h) + '"/>').join('') +
+    '</tableColumns>' +
+    '<tableStyleInfo name="TableStyleMedium2" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/>' +
+    '</table>';
+  return buildZip([
+    ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/tables/table1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
+    ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Catalogo" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+    ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+    ['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>'],
+    ['xl/worksheets/sheet1.xml', sheetXml],
+    ['xl/worksheets/_rels/sheet1.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table1.xml"/></Relationships>'],
+    ['xl/tables/table1.xml', tableXml]
+  ]);
 }
 function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); }

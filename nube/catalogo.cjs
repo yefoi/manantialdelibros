@@ -665,10 +665,18 @@ class Catalogo {
       }
       this.history('baja', { ...before, _meta: oldMeta || null }, null, usuario);
       this.save();
-      await this.trashUnused(mediaNames);
+      const cacheTargets = [];
       for (const name of mediaNames) {
         if (this.referenced(name)) continue;
-        for (const p of [path.join(this.dataDir, 'cache', 'orig-' + name), path.join(this.dataDir, 'cache', 'thumb-' + name + '.jpg')]) {
+        for (const f of this.files) {
+          if (f.name === name) cacheTargets.push({ name, tag: f.tag });
+        }
+      }
+      await this.trashUnused(mediaNames);
+      for (const { name, tag } of cacheTargets) {
+        for (const thumb of [false, true]) {
+          const key = crypto.createHash('sha256').update(name + ':' + tag + ':' + thumb).digest('hex');
+          const p = path.join(this.dataDir, 'cache', key);
           try { if (fs.existsSync(p)) fs.unlinkSync(p); } catch { /* ignore */ }
         }
       }
@@ -993,7 +1001,8 @@ class Catalogo {
         else if (count > 1) duplicados.push({ id: b.id, texto: b.titulo, detalle: 'Hay ' + count + ' archivos llamados «' + name + '»' });
       }
     }
-    const sinAsignar = this.files.filter(f => !usados.has(f.name)).map(f => ({ texto: f.name, archivo: f.name, detalle: 'No está asociado a ninguna ficha' }));
+    const esBasura = (n) => /^~\$|^thumbs\.db$|^desktop\.ini$|^\.ds_store$|plantilla/i.test(String(n || ''));
+    const sinAsignar = this.files.filter(f => !usados.has(f.name) && !esBasura(f.name)).map(f => ({ texto: f.name, archivo: f.name, detalle: 'No está asociado a ninguna ficha' }));
     const avisos = [];
     if (faltantes.length) avisos.push({ nombre: 'Archivos que faltan en la carpeta', detalle: 'Figuran en la ficha pero no están disponibles en la carpeta configurada.', items: faltantes });
     if (duplicados.length) avisos.push({ nombre: 'Archivos con nombre duplicado', detalle: 'Hay varios archivos con el mismo nombre en la carpeta. Renómbralos para evitar ambigüedad.', items: duplicados });

@@ -3,6 +3,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const { createProvider } = require('./proveedores.cjs');
 const { Catalogo } = require('./catalogo.cjs');
 const { error, writeExcel, safeName, readJson, atomic } = require('./modelo.cjs');
@@ -139,6 +140,23 @@ function createApp(env = process.env, deps = {}) {
     try { return JSON.parse((await body(req, 128 * 1024)).toString('utf8')); } catch (e) { if (e.status) throw e; throw error('JSON no válido.'); }
   }
   async function multipart(req) { try { return await new Response(await body(req), { headers: { 'Content-Type': req.headers['content-type'] || '' } }).formData(); } catch (e) { if (e.status) throw e; throw error('La subida no es válida.'); } }
+  const booksCache = new Map();
+  let booksCacheVersion = '';
+  function booksPayload(includeMeta, wantsGzip) {
+    const gen = String(catalog.state.generado || '');
+    if (gen !== booksCacheVersion) {
+      booksCache.clear();
+      booksCacheVersion = gen;
+    }
+    const key = includeMeta ? '1' : '0';
+    let entry = booksCache.get(key);
+    if (!entry) {
+      const raw = Buffer.from(JSON.stringify({ libros: catalog.publicBooks({ includeMeta }), generado: catalog.state.generado }), 'utf8');
+      entry = { raw, gzip: zlib.gzipSync(raw, { level: 5 }) };
+      booksCache.set(key, entry);
+    }
+    return wantsGzip ? { body: entry.gzip, headers: { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } } : { body: entry.raw, headers: { Vary: 'Accept-Encoding' } };
+  }
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, publicUrl), route = decodeURIComponent(url.pathname), method = req.method;
@@ -149,7 +167,11 @@ function createApp(env = process.env, deps = {}) {
       if (method === 'GET' && route === '/healthz') return send(res, 200, { ok: true });
       if (method === 'GET' && route === '/readyz') return send(res, !catalog.provider.listBooks || catalog.lastSync || catalog.state.libros.length ? 200 : 503, { listo: !!(!catalog.provider.listBooks || catalog.lastSync || catalog.state.libros.length) });
       if (method === 'GET' && route === '/api/estado') return send(res, 200, { logueado: isLogged, usuario: actor, nombre: session?.nombre || '', rol: session?.rol || '', esAdmin: isAdmin, principal: !!session?.principal, proveedor: catalog.provider.name, independiente: !catalog.provider.listBooks, version: catalog.state.generado, actualizando: catalog.busy, desactualizado: !!catalog.lastError, error: isLogged ? catalog.lastError : catalog.lastError ? 'No se ha podido actualizar el catálogo. Se muestra la última copia disponible.' : '', ultimaSincronizacion: catalog.lastSync });
-      if (method === 'GET' && route === '/api/libros') return send(res, 200, { libros: catalog.publicBooks({ includeMeta: isLogged }), generado: catalog.state.generado });
+      if (method === 'GET' && route === '/api/libros') {
+        const wantsGzip = /\bgzip\b/i.test(req.headers['accept-encoding'] || '');
+        const p = booksPayload(isLogged, wantsGzip);
+        return send(res, 200, p.body, p.headers);
+      }
       if (method === 'GET' && route === '/api/eventos') {
         if (sseClients.size >= 200) throw error('Demasiadas conexiones en vivo abiertas.', 503);
         if (req.socket) req.socket.setTimeout(0);

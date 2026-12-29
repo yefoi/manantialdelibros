@@ -1,7 +1,7 @@
 'use strict';
-const { test }=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const os=require('node:os');const path=require('node:path');const sharp=require('sharp');
+const { test }=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const http=require('node:http');const os=require('node:os');const path=require('node:path');const zlib=require('node:zlib');const sharp=require('sharp');
 const {createApp}=require('../server.cjs');const {writeExcel,cleanBook}=require('../modelo.cjs');
-async function setup(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'manantial-http-'));const app=createApp({DATA_DIR:dir,CLOUD_PROVIDER:'independiente',ADMIN_PASSWORD:'password-larga-solo-pruebas',SESSION_SECRET:'0123456789abcdef0123456789abcdef',HOST:'127.0.0.1',PORT:'0',PUBLIC_URL:'http://localhost:8080'});const addr=await app.start();const root='http://127.0.0.1:'+addr.port;t.after(async()=>{await app.close();fs.rmSync(dir,{recursive:true,force:true});});return{app,root};}
+async function setup(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'manantial-http-'));const app=createApp({DATA_DIR:dir,CLOUD_PROVIDER:'independiente',ADMIN_PASSWORD:'password-larga-solo-pruebas',SESSION_SECRET:'0123456789abcdef0123456789abcdef',HOST:'127.0.0.1',PORT:'0',PUBLIC_URL:'http://localhost:8080'});const addr=await app.start();const root='http://127.0.0.1:'+addr.port;t.after(async()=>{await app.close();fs.rmSync(dir,{recursive:true,force:true});});return{app,root,dir};}
 async function login(root){const r=await fetch(root+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usuario:'biblioteca',clave:'password-larga-solo-pruebas'})});assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0];}
 test('Flujo HTTP completo: acceso, alta, edición, conflicto, foto y descarga',async t=>{
   const{root}=await setup(t);const home=await fetch(root);assert.equal(home.status,200);assert.match(await home.text(),/Manantial de Libros/);
@@ -251,3 +251,50 @@ test('DELETE /api/libros/:id solo permite al administrador, envia archivos a pap
   assert.equal(afterUndo.libros.length,1);
   assert.equal(afterUndo.libros[0].titulo,'Libro de prueba borrar');
 });
+test('GET /api/libros soporta gzip sin mezclar caché pública y autenticada',async t=>{
+  const { root }=await setup(t);
+  const cookie=await login(root);
+  const addRes=await fetch(root+'/api/libros',{method:'POST',headers:{'Content-Type':'application/json',Cookie:cookie},body:JSON.stringify({titulo:'Libro Gzip',autor:'Autora'})});
+  assert.equal(addRes.status,201);
+  const rawGet=(headers)=>new Promise((resolve,reject)=>{
+    const req=http.get(root+'/api/libros',{headers},res=>{
+      const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body:Buffer.concat(chunks)}));
+    });
+    req.on('error',reject);
+  });
+  const pubGz=await rawGet({'Accept-Encoding':'gzip'});
+  assert.equal(pubGz.status,200);
+  assert.equal(pubGz.headers['content-encoding'],'gzip');
+  assert.match(pubGz.headers.vary||'',/Accept-Encoding/i);
+  const pubJson=JSON.parse(zlib.gunzipSync(pubGz.body).toString('utf8'));
+  assert.equal(pubJson.libros.length,1);
+  assert.equal(pubJson.libros[0]._meta,undefined);
+  const authGz=await rawGet({'Accept-Encoding':'gzip',Cookie:cookie});
+  assert.equal(authGz.status,200);
+  assert.equal(authGz.headers['content-encoding'],'gzip');
+  const authJson=JSON.parse(zlib.gunzipSync(authGz.body).toString('utf8'));
+  assert.equal(authJson.libros[0]._meta.origen,'web');
+  const plain=await rawGet({'Accept-Encoding':'identity'});
+  assert.equal(plain.status,200);
+  assert.equal(plain.headers['content-encoding'],undefined);
+  assert.equal(JSON.parse(plain.body.toString('utf8')).libros[0].titulo,'Libro Gzip');
+});
+test('DELETE /api/libros/:id elimina también las miniaturas y originales cacheados en DATA_DIR/cache',async t=>{
+  const { root, dir }=await setup(t);
+  const cookie=await login(root);
+  const addRes=await fetch(root+'/api/libros',{method:'POST',headers:{'Content-Type':'application/json',Cookie:cookie},body:JSON.stringify({titulo:'Libro Cache',autor:'Autor'})});
+  let { libro }=await addRes.json();
+  const img=await sharp({create:{width:20,height:30,channels:3,background:'#4c6e87'}}).png().toBuffer();
+  const form=new FormData();form.set('tipo','portada');form.set('archivo',new Blob([img],{type:'image/png'}),'cache-test.png');
+  const up=await fetch(root+'/api/libros/'+libro.id+'/media',{method:'POST',headers:{Cookie:cookie,'If-Match':libro._revision},body:form});
+  assert.equal(up.status,200);
+  libro=(await up.json()).libro;
+  assert.equal((await fetch(root+'/media/thumb/'+encodeURIComponent(libro.portadas[0]))).status,200);
+  assert.equal((await fetch(root+'/media/img/'+encodeURIComponent(libro.portadas[0]))).status,200);
+  const cacheDir=path.join(dir,'cache');
+  assert.equal(fs.readdirSync(cacheDir).length,2);
+  const del=await fetch(root+'/api/libros/'+libro.id,{method:'DELETE',headers:{Cookie:cookie,'If-Match':libro._revision}});
+  assert.equal(del.status,200);
+  assert.equal(fs.readdirSync(cacheDir).length,0);
+});
+

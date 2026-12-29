@@ -319,6 +319,7 @@ html[data-tema="oscuro"] .portada-ultimo-btn { color: var(--azul); }
 .pildora.activa .punto { background: rgba(255, 255, 255, .9); box-shadow: none; }
 
 .filtros-secundarios { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; min-width: 0; width: 100%; }
+.filtros-secundarios select { max-width: 230px; }
 .campo { display: flex; flex-direction: column; gap: 5px; font-size: .8rem; color: var(--tinta-tenue); min-width: 0; }
 .campo > span { letter-spacing: .06em; text-transform: uppercase; font-size: .66rem; font-weight: 600; }
 .campo select, .campo input[type=text], .campo input[type=password],
